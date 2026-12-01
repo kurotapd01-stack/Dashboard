@@ -417,6 +417,48 @@ body.rail-mini .rail:not(:hover) .brand{padding:4px 0 10px;justify-content:cente
 .msel .pop label input[type=checkbox]{min-width:0;width:auto;padding:0;flex:none}
 .msel .pop label:hover{background:var(--wash)}
 .msel .pop .btn{margin:2px 0 6px}
+/* ===== ส่งออกรายงานสรุป (พิมพ์ / PDF) ===== */
+body.rpt-open{overflow:hidden}
+#rpt{position:fixed;inset:0;z-index:1000;background:#e9edf3;overflow:auto;color:#1a2433}
+.rpt-bar{position:sticky;top:0;z-index:2;display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:10px 16px;background:#0B2E5C;color:#fff}
+.rpt-bar span{flex:1;min-width:180px;font-size:12px;opacity:.85}
+.rpt-bar button{border:0;border-radius:8px;padding:8px 14px;font-weight:600;font-size:13px;cursor:pointer;color:#fff;background:rgba(255,255,255,.18)}
+.rpt-bar #rptPrint{background:#F5841F}
+.rpt-page{width:210mm;max-width:100%;margin:14px auto;padding:12mm;background:#fff;box-sizing:border-box;box-shadow:0 2px 14px rgba(0,0,0,.15);font-size:12px;line-height:1.5}
+.rpt-page h1{font-size:20px;margin:0;color:#0B2E5C}
+.rpt-page h2{font-size:13px;margin:14px 0 6px;padding-bottom:3px;border-bottom:2px solid #0B2E5C;color:#0B2E5C}
+.rpt-page section{break-inside:avoid}
+.rpt-meta{color:#5b6778;font-size:11px;margin:2px 0}
+.rk{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:8px}
+.rk div{border:1px solid #d5dce6;border-radius:8px;padding:7px 10px}
+.rk small{display:block;color:#5b6778;font-size:10.5px}
+.rk b{font-size:19px}
+.rk i{display:block;font-style:normal;font-size:10px;color:#5b6778}
+.rpt-page table{width:100%;border-collapse:collapse;font-size:11px}
+.rpt-page th,.rpt-page td{padding:3px 6px;border-bottom:1px solid #e3e8ef;text-align:right}
+.rpt-page th:first-child,.rpt-page td:first-child{text-align:left}
+.rpt-page th{background:#f1f4f8;color:#33415a}
+.rpt-page .rr{color:#c62828;font-weight:700}.rpt-page .rg{color:#1b7f3b;font-weight:700}.rpt-page .ry{color:#a06a00;font-weight:700}
+.rbar{display:flex;align-items:center;gap:6px;margin:3px 0;font-size:11px}
+.rbar span{width:130px;flex:none}
+.rbar em{display:block;height:10px;border-radius:3px;background:#0B2E5C}
+.rbar u{text-decoration:none;color:#5b6778;white-space:nowrap}
+.r2{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.rpt-page ul{margin:0;padding-left:18px}.rpt-page li{margin:2px 0}
+.rpt-note{min-height:80px;border:1px dashed #9aa6b8;border-radius:8px;padding:8px}
+.rpt-note:empty:before{content:attr(data-ph);color:#9aa6b8}
+.rpt-warn{background:#fff6e5;border:1px solid #f0cf8a;border-radius:6px;padding:4px 8px;font-size:11px;margin:4px 0}
+.rleg{display:flex;gap:12px;font-size:11px;margin:2px 0}.rleg i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:4px}
+@media(max-width:600px){.rk{grid-template-columns:1fr 1fr}.r2{grid-template-columns:1fr}.rpt-page{padding:10px}}
+@media print{
+  @page{size:A4;margin:10mm}
+  html,body{height:auto!important;overflow:visible!important}
+  body.rpt-open>*:not(#rpt){display:none!important}
+  #rpt{position:static;background:#fff;overflow:visible}
+  .rpt-bar{display:none!important}
+  .rpt-page{width:auto;margin:0;padding:0;box-shadow:none;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  .rpt-note{border-style:solid}
+}
 </style>
 </head>
 <body>
@@ -1389,7 +1431,8 @@ const ICON_PATHS = {
   chevL:    '<path d="M14.5 6l-6 6 6 6"/>',
   chevR:    '<path d="M9.5 6l6 6-6 6"/>',
   chevD:    '<path d="M6 9.5l6 6 6-6"/>',
-  check:    '<path d="M5 12.6l4.6 4.6L19 7.8"/>'
+  check:    '<path d="M5 12.6l4.6 4.6L19 7.8"/>',
+  print:    '<path d="M7 9V3.5h10V9"/><rect x="4" y="9" width="16" height="8" rx="2"/><path d="M7 14h10v6.5H7z"/>'
 };
 const ICON = (k,sz=20) => `<svg class="svgi" viewBox="0 0 24 24" width="${sz}" height="${sz}" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${ICON_PATHS[k]||''}</svg>`;
 const PAGES=[['overview','ภาพรวม','overview'],['oee','OEE รายเครื่อง','oee'],['loss','เวลาสูญเสีย','loss'],['ng','งานเสีย (NG)','ng'],['plan','แผน vs ผลิตจริง','plan'],['data','ข้อมูลและเป้าหมาย','data']];
@@ -1406,11 +1449,13 @@ function renderRail(){
   <div class="spacer"></div>
   <button id="refreshBtn" title="รีเฟรชตอนนี้"><span class="ic code" aria-hidden="true">${ICON('refresh')}</span><span class="code tx">รีเฟรชตอนนี้</span></button>
   <button id="themeBtn" title="เปลี่ยนธีม"><span class="ic code" aria-hidden="true">${ICON(({auto:'themeAuto',light:'sun',dark:'moon'})[themePref()])}</span><span class="code tx">ธีม: ${({auto:'ตามเครื่อง',light:'สว่าง',dark:'มืด'})[themePref()]}</span></button>
+  <button id="rptBtn" title="ส่งออกรายงานสรุป (พิมพ์ / PDF)"><span class="ic code" aria-hidden="true">${ICON('print')}</span><span class="code tx">ส่งออกรายงาน</span></button>
   <div class="rail-foot"><div class="live" id="liveInd">${liveHTML()}</div><button id="dataBtn" data-page="data" class="gear" title="${(PAGES.find(p=>p[0]==='data')||[,'ข้อมูลและเป้าหมาย'])[1]}" aria-label="${(PAGES.find(p=>p[0]==='data')||[,'ข้อมูลและเป้าหมาย'])[1]}" aria-current="${S.page==='data'}"><span class="ic" aria-hidden="true">${ICON('data')}</span></button></div>`;
   $('#railToggle').onclick=()=>setRailMini(!document.body.classList.contains('rail-mini'));
   $('#dswBtn').onclick=e=>{ e.stopPropagation(); setDsw(!DSW.open); };
   renderProdBar();
   $$('[data-page]').forEach(b=>b.onclick=()=>{S.page=b.dataset.page; render();});
+  $('#rptBtn').onclick=openReport;
   $('#themeBtn').onclick=()=>{ const order=['auto','light','dark']; const n=order[(order.indexOf(themePref())+1)%3]; store.set('oee.theme',n); applyTheme(); render(); };
   $('#refreshBtn').onclick=async()=>{ if (!sourceOf(S.product)){ S.page='data'; render(); return; } await liveTick(false); if (S.data[S.product]&&!S.data[S.product].error) { LIVE.dirty=true; tryRender(); } };
 }
@@ -2155,6 +2200,87 @@ function render(){
     odoRun(key+'|',enter);
   };
 })();
+/* ===== ส่งออกรายงานสรุป: พิมพ์ / บันทึกเป็น PDF (ใช้ตัวเลขชุดเดียวกับแดชบอร์ด · ไม่รวมตัวกรองข้ามกราฟ) ===== */
+const L3=(th,en,ja)=>LANG==='en'?en:LANG==='ja'?ja:th;
+function withoutXF(fn){
+  const keep={}; for (const k of Object.keys(S.xf)){ keep[k]=[...S.xf[k]]; S.xf[k].clear(); }
+  try{ return fn(); } finally { for (const k of Object.keys(keep)){ S.xf[k].clear(); keep[k].forEach(v=>S.xf[k].add(v)); } }
+}
+const rCls=(v,t)=>({'st-red':'rr','st-green':'rg','st-yellow':'ry'})[statusOf(v,t)]||'';
+const rAdd=(m,k,v)=>m.set(k,(m.get(k)||0)+v);
+const rTop=(m,n)=>[...m.entries()].sort((a,b)=>b[1]-a[1]).slice(0,n);
+function rptSvg(dates,vals,tg){
+  const W=700,H=150,L=26,B=16,Tp=6,n=dates.length||1,bw=(W-L)/n,ph=H-B-Tp,y=v=>Tp+ph*(1-Math.min(v,110)/110),st=Math.max(1,Math.ceil(n/16));
+  let s=`<svg viewBox="0 0 ${W} ${H}" width="100%" role="img">`;
+  [0,50,100].forEach(g=>{ s+=`<line x1="${L}" x2="${W}" y1="${y(g)}" y2="${y(g)}" stroke="#e3e8ef"/><text x="${L-3}" y="${y(g)+3}" font-size="8" text-anchor="end" fill="#5b6778">${g}</text>`; });
+  vals.forEach((v,i)=>{ const x=L+i*bw;
+    if (v!=null){ const p=v*100; s+=`<rect x="${(x+bw*.15).toFixed(1)}" y="${y(p).toFixed(1)}" width="${(bw*.7).toFixed(1)}" height="${(y(0)-y(p)).toFixed(1)}" fill="${p>=tg?'#2e9e5b':'#d64545'}"/>`; }
+    if (i%st===0) s+=`<text x="${(x+bw/2).toFixed(1)}" y="${H-4}" font-size="8" text-anchor="middle" fill="#5b6778">${+dates[i].slice(8)}</text>`; });
+  return s+`<line x1="${L}" x2="${W}" y1="${y(tg)}" y2="${y(tg)}" stroke="#0B2E5C" stroke-dasharray="4 3"/><text x="${W}" y="${y(tg)-3}" font-size="8" text-anchor="end" fill="#0B2E5C">${L3('เป้า','Target','目標')} ${tg}%</text></svg>`;
+}
+const R_COL={PD:'#2f6fd0',QC:'#e08a1e',MT:'#d64545',PC:'#2e9e5b'};
+function rptSvgLoss(dates,per,keys){
+  const W=700,H=150,L=34,B=16,Tp=6,n=dates.length||1,bw=(W-L)/n,ph=H-B-Tp,tot=per.map(o=>keys.reduce((s,k)=>s+(o[k]||0),0)),mx=Math.max(1,...tot),y=v=>Tp+ph*(1-v/mx),st=Math.max(1,Math.ceil(n/16));
+  let s=`<svg viewBox="0 0 ${W} ${H}" width="100%" role="img">`;
+  [0,mx/2,mx].forEach(g=>{ s+=`<line x1="${L}" x2="${W}" y1="${y(g).toFixed(1)}" y2="${y(g).toFixed(1)}" stroke="#e3e8ef"/><text x="${L-3}" y="${(y(g)+3).toFixed(1)}" font-size="8" text-anchor="end" fill="#5b6778">${nf(g)}</text>`; });
+  per.forEach((o,i)=>{ const x=L+i*bw; let acc=0;
+    keys.forEach(k=>{ const v=o[k]||0; if (!v) return; s+=`<rect x="${(x+bw*.15).toFixed(1)}" y="${y(acc+v).toFixed(1)}" width="${(bw*.7).toFixed(1)}" height="${(y(acc)-y(acc+v)).toFixed(1)}" fill="${R_COL[k]||'#6b7a90'}"/>`; acc+=v; });
+    if (i%st===0) s+=`<text x="${(x+bw/2).toFixed(1)}" y="${H-4}" font-size="8" text-anchor="middle" fill="#5b6778">${+dates[i].slice(8)}</text>`; });
+  return s+'</svg>';
+}
+function rptHTML(){
+  return withoutXF(()=>{
+    const f=F(), T=S.targets, rs=filteredRows(), a=agg(rs), pname=CONFIG.products[S.product].name;
+    const cats=CATS.filter(c=>c.k!=='Plan').map(c=>({k:c.k,n:c.name.split(' ').slice(1).join(' '),v:rs.reduce((s,r)=>s+(r.loss[c.k]||0),0)}));
+    const keys=cats.map(c=>c.k), lossTot=cats.reduce((s,c)=>s+c.v,0), maxL=Math.max(1,...cats.map(c=>c.v)), top=[...cats].sort((x,y)=>y.v-x.v)[0];
+    const dates=dateRange(f.from,f.to), byD=groupBy(rs,r=>r.date), dv=dates.map(d=>byD.has(d)?agg(byD.get(d)).oee:null);
+    const per=dates.map(d=>{ const o={}; for (const r of (byD.get(d)||[])) for (const k of keys) o[k]=(o[k]||0)+(r.loss[k]||0); return o; });
+    const dtot=per.map(o=>keys.reduce((s,k)=>s+(o[k]||0),0)), pk=dtot.indexOf(Math.max(...dtot));
+    const vd=dates.map((d,i)=>({d,v:dv[i]})).filter(x=>x.v!=null).sort((x,y)=>x.v-y.v), okD=vd.filter(x=>x.v*100>=T.oee).length;
+    const rsn=new Map(); if (top&&top.v>0) for (const r of rs) for (const [k,v] of Object.entries(r.reasons)) if (k.startsWith(top.k+'|')) rAdd(rsn,k,v);
+    const t3=rTop(rsn,3);
+    const gp=(v,t)=>v==null?'–':`${v*100-t>=0?'▲ +':'▼ '}${(v*100-t).toFixed(2)} ${L3('จุด','pts','pt')} · ${L3('เป้า','target','目標')} ${t}%`;
+    const kp=(l,v,sub,c='')=>`<div><small>${l}</small><b class="${c}">${v}</b><i>${sub}</i></div>`;
+    const hd=(...h)=>`<tr>${h.map(x=>`<th>${x}</th>`).join('')}</tr>`;
+    const fl=[]; if (f.shift) fl.push(L3('กะ','Shift','シフト')+' '+f.shift); if (f.dn) fl.push(f.dn); if ((f.procs||[]).length) fl.push(L3('เครื่อง','Process','設備')+': '+f.procs.length); if ((f.parts||[]).length) fl.push('Part: '+f.parts.join(', '));
+    const flt=fl.length?fl.join(' · '):L3('ทุกกะ · ทุกเครื่อง','All shifts · all processes','全シフト・全設備');
+    const leg=`<div class="rleg">${cats.map(c=>`<span><i style="background:${R_COL[c.k]||'#6b7a90'}"></i>${esc(c.k)}</span>`).join('')}</div>`;
+    const min=L3('นาที','min','分');
+    return `<h1>${L3('สรุปผลการผลิต OEE และ Loss','OEE & Loss Summary','OEE・ロス サマリー')}</h1>
+<div class="rpt-meta"><b>${esc(S.product)} · ${esc(pname)}</b> · ${fmtD(f.from,true)} – ${fmtD(f.to,true)}</div>
+<div class="rpt-meta">${esc(flt)} · ${L3('สร้างเมื่อ','Generated','作成')} ${fmtD(upToday(),true)} ${hms(new Date())}</div>
+${xfActive()?`<div class="rpt-warn">${L3('รายงานนี้ไม่รวมตัวกรองข้ามกราฟ (ที่คลิกเลือกในหน้า Dashboard)','Cross-chart selections made on the dashboard are not applied to this report.','ダッシュボードのグラフ選択は本レポートに反映されません。')}</div>`:''}
+<section><h2>1. ${L3('ภาพรวม OEE','OEE overview','OEE概要')}</h2>
+<div class="rk">${kp('OEE',pct(a.oee),gp(a.oee,T.oee),rCls(a.oee,T.oee))}${kp('Availability',pct(a.A),gp(a.A,T.a),rCls(a.A,T.a))}${kp('Performance',pct(a.P),gp(a.P,T.p),rCls(a.P,T.p))}${kp('Quality',pct(a.Q),gp(a.Q,T.q),rCls(a.Q,T.q))}</div></section>
+<section><h2>2. ${L3('OEE รายวัน','Daily OEE','日別OEE')}</h2>${rptSvg(dates,dv,T.oee)}
+<div class="rpt-meta">${vd.length?L3(`ถึงเป้า ${okD} จาก ${vd.length} วัน · ต่ำสุด ${fmtD(vd[0].d)} (${pct(vd[0].v)}) · สูงสุด ${fmtD(vd[vd.length-1].d)} (${pct(vd[vd.length-1].v)})`,`${okD} of ${vd.length} days met target · lowest ${fmtD(vd[0].d)} (${pct(vd[0].v)}) · highest ${fmtD(vd[vd.length-1].d)} (${pct(vd[vd.length-1].v)})`,`目標達成 ${okD}/${vd.length}日 · 最低 ${fmtD(vd[0].d)} (${pct(vd[0].v)}) · 最高 ${fmtD(vd[vd.length-1].d)} (${pct(vd[vd.length-1].v)})`):'–'}</div></section>
+<section><h2>3. ${L3('Loss รายวัน (นาที แยกตามแผนก)','Daily loss (min, by department)','日別ロス(分・部門別)')}</h2>${leg}${rptSvgLoss(dates,per,keys)}
+<div class="rpt-meta">${lossTot>0?L3(`วันที่ Loss สูงสุด ${fmtD(dates[pk])} (${nf(dtot[pk])} นาที)`,`Peak loss day: ${fmtD(dates[pk])} (${nf(dtot[pk])} min)`,`ロス最大日: ${fmtD(dates[pk])} (${nf(dtot[pk])}分)`):'–'}</div></section>
+<section><h2>4. ${L3('จำนวนรวม Loss ของแต่ละแผนก','Total loss by department','部門別ロス合計')}</h2>
+${cats.map(c=>`<div class="rbar"><span>${esc(c.k)} ${esc(c.n)}</span><em style="width:${(c.v/maxL*60).toFixed(1)}%;background:${R_COL[c.k]||'#6b7a90'}"></em><u>${nf(c.v)} ${min}${lossTot?' · '+(c.v/lossTot*100).toFixed(1)+'%':''}</u></div>`).join('')}
+<div class="rpt-meta"><b>${L3('รวมทุกแผนก','All departments','全部門')}: ${nf(lossTot)} ${min}</b></div></section>
+<section><h2>5. ${L3('แผนกที่มี Loss สูงสุด','Department with the highest loss','ロスが最大の部門')}</h2>
+${lossTot>0&&top?`<div class="rk" style="grid-template-columns:1fr 1fr">${kp(L3('แผนก','Department','部門'),esc(top.k)+' '+esc(top.n),'')}${kp(L3('Loss รวมของแผนก','Department loss','部門ロス合計'),nf(top.v)+' '+min,(top.v/lossTot*100).toFixed(1)+'% '+L3('ของ Loss ทั้งหมด','of total loss','(全体比)'))}</div>`:`<div class="rpt-meta">${L3('ไม่มีข้อมูล Loss ในช่วงนี้','No loss data in this period.','この期間のロスデータはありません。')}</div>`}</section>
+<section><h2>6. ${L3('Top 3 ประเภท Loss ของแผนก','Top 3 loss types in ','上位3ロス要因 · ')}${top&&lossTot>0?esc(top.k):''}</h2>
+<table>${hd('#',L3('ประเภท Loss','Loss type','ロス要因'),min,L3('% ของแผนก','% of dept.','部門比'))}${t3.length?t3.map(([k,v],i)=>`<tr><td>${i+1}</td><td style="text-align:left">${esc(k.split('|').slice(1).join('|'))}</td><td>${nf(v)}</td><td>${(v/top.v*100).toFixed(1)}%</td></tr>`).join(''):'<tr><td colspan="4">–</td></tr>'}</table></section>
+<section><h2>${L3('ความเห็น / แผนดำเนินการ','Comments / action plan','コメント・対策')}</h2><div class="rpt-note" contenteditable="true" data-ph="${L3('พิมพ์ข้อความที่นี่ก่อนสั่งพิมพ์ได้ (ไม่ถูกบันทึกไว้)','Type here before printing (not saved)','印刷前にここへ入力できます(保存されません)')}"></div></section>`;
+  });
+}
+function closeReport(){ const o=$('#rpt'); if (o) o.remove(); document.body.classList.remove('rpt-open'); }
+function rptPrint(){
+  const old=document.title, f=F(); document.title=`OEE_${S.product}_${f.from}_${f.to}`;
+  const back=()=>{ document.title=old; window.removeEventListener('afterprint',back); };
+  window.addEventListener('afterprint',back); window.print();
+}
+function openReport(){
+  if (!hasData()){ alert(L3('ยังไม่มีข้อมูลให้ทำรายงาน','No data to report yet.','レポート対象のデータがありません。')); return; }
+  closeReport(); setDrawer(false);
+  const o=document.createElement('div'); o.id='rpt'; o.setAttribute('translate','no');
+  o.innerHTML=`<div class="rpt-bar"><span>${L3('ตัวอย่างรายงาน · กด “พิมพ์ / PDF” แล้วเลือกปลายทาง “บันทึกเป็น PDF” หากต้องการไฟล์','Report preview · press “Print / PDF”, then choose “Save as PDF” as the destination for a file.','プレビュー · 「印刷 / PDF」を押し、保存先で「PDFに保存」を選ぶとファイルになります。')}</span><button id="rptPrint">${L3('พิมพ์ / PDF','Print / PDF','印刷 / PDF')}</button><button id="rptClose">${L3('ปิด','Close','閉じる')}</button></div><div class="rpt-page">${rptHTML()}</div>`;
+  document.body.appendChild(o); document.body.classList.add('rpt-open'); o.scrollTop=0;
+  $('#rptPrint').onclick=rptPrint; $('#rptClose').onclick=closeReport;
+}
+document.addEventListener('keydown',e=>{ if (e.key==='Escape' && $('#rpt')) closeReport(); });
 /* ---------------- Drawer: ย่อ/ขยาย (จอใหญ่) · เลื่อนเข้า-ออก (จอเล็ก) ---------------- */
 function setRailMini(on){
   document.body.classList.toggle('rail-mini',on); store.set('oee.railMini',on);
