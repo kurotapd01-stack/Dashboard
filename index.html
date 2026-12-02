@@ -302,7 +302,16 @@ tbody tr:hover{background:var(--wash)}
 .nr-m{display:flex;flex-wrap:wrap;gap:2px 10px;font-size:12px;color:var(--ink2)}
 .nr-m i{font-style:normal}.nr-m b{color:var(--ink);font-weight:600}
 .nr-n{font-size:12px;color:var(--ink);font-weight:600;white-space:nowrap;font-variant-numeric:tabular-nums}
-@media(max-width:700px){.nrow{grid-template-columns:1fr auto}.nr-m{grid-column:1/-1;order:3}}
+.nr-t{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:4px 6px;font-size:12px;color:var(--ink2)}
+.nr-t i{font-style:normal;background:var(--wash);border-radius:6px;padding:1px 8px}
+.nr-t b{color:var(--ink);font-weight:600;font-variant-numeric:tabular-nums}
+.ltwrap{max-height:440px;overflow:auto}
+.lttbl th,.lttbl td{text-align:left;white-space:nowrap}
+.lttbl td.num,.lttbl th.num{text-align:right;font-variant-numeric:tabular-nums}
+.lttbl td.tm{font-weight:600;color:var(--ink);font-variant-numeric:tabular-nums}
+.lttbl td.wr{white-space:normal;min-width:140px}
+.lttbl .dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px}
+@media(max-width:700px){.nrow{grid-template-columns:1fr auto}.nr-m{grid-column:1/-1;order:3}.nr-t{order:4}}
 /* ปุ่มตั้งค่า (ข้อมูลและเป้าหมาย) มุมขวาล่างของ Side bar */
 .rail .rail-foot{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%}
 .rail .rail-foot .live{padding:6px 8px}
@@ -508,7 +517,7 @@ const CONFIG = {
   apiKey: '',                 // Google API Key (ว่างไว้ได้ ถ้าจะกรอกในหน้า "ข้อมูลและเป้าหมาย")
   refreshSec: 3600,           // ดึงข้อมูลผลิตภัณฑ์ที่เปิดอยู่ทุกกี่วินาที (3600 = ทุก 1 ชั่วโมง, 0 = ปิด) · ปุ่ม "รีเฟรชตอนนี้" ยังกดดึงเองได้ตลอด
   bgRefreshSec: 3600,         // ดึงข้อมูลผลิตภัณฑ์อื่นที่ไม่ได้เปิดอยู่ทุกกี่วินาที (0 = ปิด)
-  sheetNames: { combined: 'Combined', plan: 'Input plan', ngPlan: 'Plan NG' },   // ชื่อแท็บในแต่ละไฟล์ Sheets
+  sheetNames: { combined: 'Combined', plan: 'Input plan', ngPlan: 'Plan NG', events: 'Events' },   // ชื่อแท็บในแต่ละไฟล์ Sheets
   targets: { oee: 85, a: 90, p: 95, q: 99, ng: 1 },
   products: {
     SOP: { name: 'Shaft Oil Pump', sheetId: '1CsYo5t9JQ4vMLh_ShrjsLBeb93hOmwf1Fbkg2T8iGS4', combinedUrl: '', planUrl: '' },
@@ -649,6 +658,11 @@ const I18N_EXACT = {
   'ปัญหาเครื่องจักร (Machine issue)':['Machine Issues','設備トラブル'],
   'บันทึก NG (NG note)':['NG Notes','NGメモ'],
   'บันทึกเวลาสูญเสีย (Loss note)':['Loss Notes','ロス時間メモ'],
+  'เวลาที่เกิด Loss (Loss timeline)':['Loss Timeline (time of occurrence)','ロス発生時刻 (タイムライン)'],
+  'เวลาที่เกิด':['Time','発生時刻'],
+  'หมายเหตุ':['Note','備考'],
+  'เรียงจากล่าสุด':['Newest first','新しい順'],
+  'ไม่มีบันทึกเวลาที่เกิด Loss ในช่วงที่เลือก':['No loss time entries in the selected period','選択期間に発生時刻の記録はありません'],
   'คลิกเพื่อกรองข้ามกราฟ':['Click to cross-filter','クリックで絞り込み'],
   'ครั้ง':['times','回'],
   'เหตุผลที่ทำให้เสียเวลามากที่สุด':['Top Reasons for Lost Time','ロス時間の主な要因'],
@@ -887,6 +901,73 @@ const CATS = [
   {k:'Plan', get name(){ return trl('Plan (ไม่มีแผน/อบรม/ประชุม)'); }, col:'--s5'}
 ];
 
+/* ---------------------------------------------------------------- เวลาที่เกิด Loss
+   อ่านจากคอลัมน์ในชีต Combined ที่หัวคอลัมน์ขึ้นต้นด้วย Losstime… (ยกเว้น Losstime_Note) เช่น Losstime_Detail
+   รูปแบบข้อความ (หลายรายการคั่นด้วย ; หรือขึ้นบรรทัดใหม่):  PD | ออกโอที นอกแผนผลิต @ 12:00 × 390
+   ก็รองรับ "เหตุผล @ 12:00-18:30", "เหตุผล 12:00 (390)" และ JSON เช่น [{"cat":"PD","reason":"...","t":"12:00","m":390}] */
+const LT_TIME=/(?<!\d)([01]?\d|2[0-3]):([0-5]\d)(?!\d)/;
+const hm = s => { s=((Math.round(s)%1440)+1440)%1440; return String(Math.floor(s/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0'); };
+const ltSpan = e => hm(e.s)+'–'+hm(e.s+e.m)+(e.s+e.m>=1440?' (+1)':'');
+function ltEntry(reason,cat,t,m){
+  const mt=/^\s*(\d{1,2}):(\d{2})/.exec(String(t??'')); if(!mt) return null;
+  const s=(+mt[1])*60+(+mt[2]); if(s>=1440||+mt[2]>59) return null;
+  m=Math.round(+m); if(!(m>0)) return null;
+  return {s,m,reason:String(reason??'').trim(),cat:String(cat??'').trim()};
+}
+function parseLossTimes(v){
+  const raw=String(v??'').trim(); if(!raw) return [];
+  const out=[];
+  if (raw[0]==='{'||raw[0]==='['){
+    let j=null; try{ j=JSON.parse(raw); }catch(e){}
+    if (j){
+      const add=(key,x)=>{
+        if (x==null) return;
+        if (typeof x==='string'){ out.push(...parseLossTimes(key?key+' @ '+x:x)); return; }
+        if (Array.isArray(x)){ x.forEach(y=>add(key,y)); return; }
+        if (typeof x==='object'){
+          const t=x.t??x.time??x.start??x.at, m=x.m??x.min??x.mins??x.minutes??x.dur??x.duration;
+          if (t!==undefined && m!==undefined){
+            let reason=x.reason??x.r??x.name??x.label??key, cat=x.cat??x.category??x.c??'';
+            if (!cat && String(reason).includes('|')){ const [c,...r]=String(reason).split('|'); cat=c; reason=r.join('|'); }
+            const e=ltEntry(reason,cat,t,m); if(e) out.push(e); return;
+          }
+          for (const [k,y] of Object.entries(x)) add(k,y);
+        }
+      };
+      add('',j); return out;
+    }
+  }
+  for (const seg of raw.split(/\s*(?:;|\n|\|\|)\s*/)){
+    const mt=LT_TIME.exec(seg); if(!mt) continue;
+    const head=seg.slice(0,mt.index), tail=seg.slice(mt.index+mt[0].length);
+    let m=0;
+    const r2=/^\s*[-–—~→]\s*([01]?\d|2[0-3]):([0-5]\d)/.exec(tail);
+    if (r2) m=((+r2[1])*60+(+r2[2])-((+mt[1])*60+(+mt[2]))+1440)%1440;
+    else { const mm=/^\s*(?:[×xX*=,:]\s*|\(\s*)?(\d+)/.exec(tail); if(mm) m=+mm[1]; }
+    const h=head.replace(/[\s@:：=\-–—]+$/,'').replace(/^\s+/,'');
+    const p=h.split('|'); const cat=p.length>1?p[0]:'';
+    const e=ltEntry(p.slice(cat?1:0).join('|'),cat,mt[0],m); if(e) out.push(e);
+  }
+  return out;
+}
+
+/* ชีต "Events" (Code.gs เขียนให้): 1 แถว = 1 ครั้งที่พนักงานกดเวลา · RecordID | Date | Shift | Process | PartNumber | Kind | Group | Type | Qty | Time | Hour
+   เอามาจับคู่กับแถวใน Combined ด้วย RecordID → rec.lt (เฉพาะ Kind = LossTime) */
+function attachEvents(rows, aoa){
+  if (!rows || !aoa || aoa.length<1) return;
+  const H=aoa[0].map(h=>String(h??'').trim().toLowerCase()), ix=n=>H.indexOf(n);
+  const c={id:ix('recordid'),kind:ix('kind'),g:ix('group'),n:ix('type'),q:ix('qty'),t:ix('time')};
+  if (Object.values(c).some(v=>v<0)) return;
+  const m=new Map();
+  for (let r=1;r<aoa.length;r++){
+    const x=aoa[r]; if (!x || String(x[c.kind]??'').trim().toLowerCase()!=='losstime') continue;
+    const e=ltEntry(String(x[c.n]??'').trim(), catShort(String(x[c.g]??'').trim()), x[c.t], num(x[c.q]));
+    if (!e) continue; const id=String(x[c.id]); (m.get(id)||m.set(id,[]).get(id)).push(e);
+  }
+  for (const rec of rows) if (m.has(rec.id)) rec.lt=m.get(rec.id);
+  rows.cols=Object.assign(rows.cols||{},{ltDet:true});
+}
+
 /* ---------------------------------------------------------------- data model */
 function buildCombined(aoa){
   if (!aoa || aoa.length<2) throw new Error('ชีต Combined ว่างเปล่า');
@@ -900,6 +981,7 @@ function buildCombined(aoa){
   const hk=h=>String(h).toLowerCase().replace(/[^a-z0-9]/g,'');          // จับหัวคอลัมน์แบบไม่สนตัวพิมพ์/ช่องว่าง/_
   const ixk=k=>H.findIndex(h=>hk(h)===k);
   c.issue=ixk('machineissue'); c.ngNote=ixk('ngnote'); c.lossT=ixk('losstimetime'); c.ltNote=ixk('losstimenote');
+  c.ltDet=H.map((h,i)=>[hk(h),i]).filter(([k])=>(k.startsWith('losstime')||k.startsWith('lossdetail')||k.startsWith('lossstart'))&&k!=='losstimenote'&&k!=='losstime').map(x=>x[1]);   // คอลัมน์เวลาเกิด Loss
   const tmin=v=>{ const m=/^\s*(\d+):(\d{2})(?::\d{2})?\s*$/.exec(String(v??'')); return m? (+m[1])*60+(+m[2]) : num(v); };   // รองรับ "1:30" = 90 นาที
   const lossCols=[], ngCols=[];
   H.forEach((h,i)=>{
@@ -911,7 +993,7 @@ function buildCombined(aoa){
     const row=aoa[r]; if (!row || row[c.id]==null || row[c.id]==='') continue;
     const date=parseDate(row[c.date]);
     if (!date){ const pcs=num(row[c.total]); if (pcs>0){ skipped++; skippedPcs+=pcs; } continue; }
-    const rec={ date, shift:String(row[c.shift]??'').trim(), dn:c.dn>=0?String(row[c.dn]??'').trim():'', proc:String(row[c.proc]??'').trim(), part:String(row[c.part]??'').trim(),
+    const rec={ id:String(row[c.id]), date, shift:String(row[c.shift]??'').trim(), dn:c.dn>=0?String(row[c.dn]??'').trim():'', proc:String(row[c.proc]??'').trim(), part:String(row[c.part]??'').trim(),
       planned:num(row[c.planned]), run:num(row[c.run]), down:num(row[c.down]), ct:num(row[c.ct]), total:num(row[c.total]), good:num(row[c.good]), ng:num(row[c.ng]),
       loss:{}, reasons:{}, ngt:{} };
     if (c.issue>=0) rec.issue=String(row[c.issue]??'').trim();
@@ -920,9 +1002,20 @@ function buildCombined(aoa){
     if (c.ltNote>=0) rec.ltNote=String(row[c.ltNote]??'').trim();
     for (const L of lossCols){ const v=num(row[L.i]); if (v){ rec.loss[L.cat]=(rec.loss[L.cat]||0)+v; const k=L.cat+'|'+L.reason; rec.reasons[k]=(rec.reasons[k]||0)+v; } }
     for (const N of ngCols){ const v=num(row[N.i]); if (v) rec.ngt[N.label]=(rec.ngt[N.label]||0)+v; }
+    if (c.ltDet.length){
+      const lt=[]; for (const i of c.ltDet) lt.push(...parseLossTimes(row[i]));
+      if (lt.length){
+        const ks=Object.keys(rec.reasons).map(k=>{ const [cc,...r]=k.split('|'); return {c:cc,r:r.join('|').trim()}; });
+        for (const e of lt){
+          const hit=ks.find(k=>k.r.toLowerCase()===e.reason.toLowerCase() && (!e.cat||catShort(e.cat)===k.c));
+          if (hit){ e.cat=hit.c; e.reason=hit.r; } else if (e.cat) e.cat=catShort(e.cat);
+        }
+        rec.lt=lt;
+      }
+    }
     out.push(rec);
   }
-  out.skipped={n:skipped,pcs:skippedPcs}; out.cols={issue:c.issue>=0,ngNote:c.ngNote>=0,lossT:c.lossT>=0,ltNote:c.ltNote>=0};
+  out.skipped={n:skipped,pcs:skippedPcs}; out.cols={issue:c.issue>=0,ngNote:c.ngNote>=0,lossT:c.lossT>=0,ltNote:c.ltNote>=0,ltDet:c.ltDet.length>0};
   return out;
 }
 /* ชีต "Plan NG": แถวแรกเป็นหัวคอลัมน์ · คอลัมน์แรก = วันที่ · มีคอลัมน์ "Target NG / Day"
@@ -1133,24 +1226,25 @@ async function _loadProduct(p, slot){
   const src = sourceOf(p); if (!src) return false;
   slot.changed = false;
   try{
-    let comb, plan=null, planNote='', ngp=null;
+    let comb, plan=null, planNote='', ngp=null, evs=null;
     if (src.type==='script'){
-      const j = await fetchScript(src, p); comb = j.combined || []; plan = j.plan || null; planNote = j.planNote || ''; ngp = j.ngPlan || null;
+      const j = await fetchScript(src, p); comb = j.combined || []; plan = j.plan || null; planNote = j.planNote || ''; ngp = j.ngPlan || null; evs = j.events || null;
     } else if (src.type==='api'){
       const tabs = CONFIG.sheetNames;
-      [comb, plan, ngp] = await Promise.all([
+      [comb, plan, ngp, evs] = await Promise.all([
         fetchSheet(src.id, src.key, tabs.combined),
         fetchSheet(src.id, src.key, tabs.plan).catch(e=>{ planNote=e.message; return null; }),
-        fetchSheet(src.id, src.key, tabs.ngPlan).catch(()=>null)
+        fetchSheet(src.id, src.key, tabs.ngPlan).catch(()=>null),
+        fetchSheet(src.id, src.key, tabs.events).catch(()=>null)
       ]);
     } else {
       comb = await fetchCSV(src.combinedUrl);
       plan = src.planUrl ? await fetchCSV(src.planUrl) : null;
     }
-    const sig = hashStr(JSON.stringify(comb)) + '|' + hashStr(JSON.stringify(plan)) + '|' + hashStr(JSON.stringify(ngp));
+    const sig = hashStr(JSON.stringify(comb)) + '|' + hashStr(JSON.stringify(plan)) + '|' + hashStr(JSON.stringify(ngp)) + '|' + hashStr(JSON.stringify(evs));
     const changed = slot.sig!==sig || !slot.rows.length;
     if (changed){                                    // แปลงข้อมูลใหม่เฉพาะเมื่อชีตเปลี่ยนจริง
-      const rows = buildCombined(comb);
+      const rows = buildCombined(comb); attachEvents(rows, evs);
       const pl = (plan && plan.length) ? buildPlan(plan, p) : null;
       slot.rows = rows; slot.plan = pl; slot.ngPlan = buildNgPlan(ngp,p); slot.sig = sig;
     }
@@ -1214,10 +1308,10 @@ async function loadFile(p, file){
       if (typeof XLSX==='undefined') throw new Error('ไม่พบไลบรารีอ่าน .xlsx (ต้องออนไลน์ครั้งแรก)');
       const buf = await file.arrayBuffer();
       const names = XLSX.read(buf,{type:'array',bookSheets:true}).SheetNames;
-      const pick = names.filter(n=>['combined','input plan','plan ng'].includes(n.trim().toLowerCase()));
+      const pick = names.filter(n=>['combined','input plan','plan ng','events'].includes(n.trim().toLowerCase()));
       if (!pick.length) throw new Error('ไม่พบชีต Combined ในไฟล์');
       const wb = XLSX.read(buf,{type:'array',sheets:pick,cellDates:false});
-      slot.rows = buildCombined(sheetAoa(wb,'Combined'));
+      slot.rows = buildCombined(sheetAoa(wb,'Combined')); attachEvents(slot.rows, sheetAoa(wb,'Events'));
       const pa = sheetAoa(wb,'Input plan'); slot.plan = pa ? buildPlan(pa,p) : null;
       const na = sheetAoa(wb,'Plan NG'); slot.ngPlan = na ? buildNgPlan(na,p) : null;
     }
@@ -1702,15 +1796,30 @@ function pageLoss(){
   const cols=D().rows.cols||{};
   /* กราฟโน้ต: 1 แท่ง = 1 ข้อความ, สีแบ่งตามเครื่อง (Process), คลิกแท่ง = กรองข้ามกราฟ */
   const NPAL=['--s1','--s2','--s3','--s4'].map(cv).concat(['#8a63d2','#d6477a','#2aa6b8','#7a8b3a','#a0634b','#6b7a90','#c2a23a','#4f6bd8']);
+  const ltChips=es=>{ if(!es||!es.length) return ''; const L=[...es].sort((a,b)=>a.date<b.date?1:a.date>b.date?-1:b.s-a.s);
+    return `<span class="nr-t">${L.slice(0,6).map(e=>`<i title="${esc(e.reason)}">${esc(fmtD(e.date))} <b>${ltSpan(e)}</b> · ${nf(e.m)} ${trl('นาที')}${e.reason?' · '+esc(e.reason):''}</i>`).join('')}${L.length>6?`<i>+${L.length-6}</i>`:''}</span>`; };
+  /* ตารางเวลาที่เกิด Loss: 1 แถว = 1 ครั้งที่พนักงานกดเวลา (เคารพตัวกรองหมวด/กราฟ/วันที่ด้านบน) */
+  const ltAll=[]; for (const r of filteredRows()) if (r.lt) for (const e of r.lt){
+    if (e.cat && !cats.some(c=>c.k===e.cat)) continue;
+    if (S.lossCat!=='all' && e.cat!==S.lossCat) continue;
+    if (S.xf.reasons.size && !S.xf.reasons.has(e.cat+'|'+e.reason)) continue;
+    ltAll.push({...e,date:r.date,proc:r.proc,shift:r.shift,note:r.ltNote||''}); }
+  ltAll.sort((a,b)=>a.date<b.date?1:a.date>b.date?-1:b.s-a.s);
+  const ltCard=(()=>{ const sub=ltAll.length>100?`แสดง 100 จาก ${nf(ltAll.length)} รายการ (ล่าสุดก่อน)`:'เรียงจากล่าสุด';
+    const body=!cols.ltDet?`<p class="note">ไม่พบข้อมูลเวลาที่เกิด Loss (ต้องมีแท็บ Events ในชีต และ DashboardAPI.gs เวอร์ชันใหม่ที่ส่งแท็บ Events)</p>`
+      :!ltAll.length?`<p class="note">ไม่มีบันทึกเวลาที่เกิด Loss ในช่วงที่เลือก</p>`
+      :`<div class="ltwrap"><table class="lttbl"><thead><tr><th>วันที่</th><th>เวลาที่เกิด</th><th class="num">นาที</th><th>หมวด</th><th>เหตุผล</th><th>Process</th><th>หมายเหตุ</th></tr></thead><tbody>${ltAll.slice(0,100).map(e=>{ const c=CATS.find(x=>x.k===e.cat);
+        return `<tr><td>${esc(fmtD(e.date))}${e.shift?' <small>'+esc(e.shift)+'</small>':''}</td><td class="tm">${ltSpan(e)}</td><td class="num">${nf(e.m)}</td><td>${c?`<span class="dot" style="background:var(${c.col})"></span>`:''}${esc(e.cat||'–')}</td><td class="wr">${esc(e.reason||'–')}</td><td>${esc(e.proc)}</td><td class="wr">${esc(e.note)}</td></tr>`; }).join('')}</tbody></table></div>`;
+    return `<section class="card" id="card-l_time"><div class="head"><div><h3>เวลาที่เกิด Loss (Loss timeline)</h3><div class="sub">${trl(sub)}</div></div></div>${body}</section>`; })();
   const noteList=(k,title,o)=>{
     const sel=S.xf[k];
     const body=!o.has?`<p class="note">ไม่พบคอลัมน์ ${o.col} ในชีต Combined</p>`:!o.top.length?`<p class="note">ไม่มีบันทึกในช่วงที่เลือก</p>`
-      :`<div class="nlist" role="list">${o.top.map((g,i)=>`<button type="button" class="nrow${sel.has(g.t)?' on':''}${sel.size&&!sel.has(g.t)?' dim':''}" role="listitem" data-nk="${k}" data-ni="${i}"><span class="nr-txt">${esc(g.t)}</span><span class="nr-m">${[...g.p.entries()].sort((a,b)=>b[1]-a[1]).map(([p,n])=>`<i>${esc(p)} <b>${nf(n)}</b></i>`).join('')}</span><span class="nr-n">${nf(g.n)} ${trl('ครั้ง')}</span></button>`).join('')}</div>`;
+      :`<div class="nlist" role="list">${o.top.map((g,i)=>`<button type="button" class="nrow${sel.has(g.t)?' on':''}${sel.size&&!sel.has(g.t)?' dim':''}" role="listitem" data-nk="${k}" data-ni="${i}"><span class="nr-txt">${esc(g.t)}</span><span class="nr-m">${[...g.p.entries()].sort((a,b)=>b[1]-a[1]).map(([p,n])=>`<i>${esc(p)} <b>${nf(n)}</b></i>`).join('')}</span><span class="nr-n">${nf(g.n)} ${trl('ครั้ง')}</span>${ltChips(g.e)}</button>`).join('')}</div>`;
     return `<section class="card" id="card-${o.id}"><div class="head"><div><h3>${esc(title)}</h3><div class="sub">${trl('คลิกเพื่อกรองข้ามกราฟ')}</div></div></div>${body}</section>`; };
   const notes={}; [['issue','l_issue','Machineissue'],['ngNote','l_ngn','NG_Note'],['ltNote','l_ltn','Losstime_Note']].forEach(([k,id,col])=>{
     const o={id,col,has:!!cols[k],top:[],procs:[]};
     if (o.has){ const m=new Map(), pt=new Map();
-      for (const r of filteredRows({ignoreX:k})){ const t=(r[k]||'').trim(); if(!t) continue; let g=m.get(t); if(!g){ g={t,n:0,p:new Map()}; m.set(t,g); } g.n++; g.p.set(r.proc,(g.p.get(r.proc)||0)+1); pt.set(r.proc,(pt.get(r.proc)||0)+1); }
+      for (const r of filteredRows({ignoreX:k})){ const t=(r[k]||'').trim(); if(!t) continue; let g=m.get(t); if(!g){ g={t,n:0,p:new Map()}; m.set(t,g); } g.n++; if (k==='ltNote'&&r.lt) for (const e of r.lt) (g.e||(g.e=[])).push({...e,date:r.date}); g.p.set(r.proc,(g.p.get(r.proc)||0)+1); pt.set(r.proc,(pt.get(r.proc)||0)+1); }
       o.top=[...m.values()].sort((a,b)=>b.n-a.n).slice(0,50); o.procs=[...pt.entries()].sort((a,b)=>b[1]-a[1]).map(x=>x[0]);
     }
     notes[k]=o; });
@@ -1718,6 +1827,7 @@ function pageLoss(){
    <div class="grid g4 kpis">${cats.map((c,i)=>kpiHTML(c.k,nf(tot[i])+' <small style="font-size:13px;font-weight:400">นาที</small>',all?pct(tot[i]/all,1)+' ของทั้งหมด':'–','','',c.col)).join('')}</div>
    <div class="grid g1">${card('l_day','Loss รายวัน แยกหมวด','นาที',380)}</div>
    <div class="grid g2" style="margin-top:14px">${card('l_proc','Loss รายเครื่อง แยกหมวด','นาที',Math.max(480,nProc*26+60))}${card('l_top','เหตุผลที่ทำให้เสียเวลามากที่สุด','นาที',Math.max(480,nProc*26+60))}</div>
+   <div class="grid g1" style="margin-top:14px">${ltCard}</div>
    <div class="grid g1" style="margin-top:14px">${noteList('issue','ปัญหาเครื่องจักร (Machine issue)',notes.issue)}</div>
    <div class="grid g1" style="margin-top:14px">${noteList('ngNote','บันทึก NG (NG note)',notes.ngNote)}</div>
    <div class="grid g1" style="margin-top:14px">${noteList('ltNote','บันทึกเวลาสูญเสีย (Loss note)',notes.ltNote)}</div>`;
