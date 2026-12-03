@@ -1795,12 +1795,12 @@ function pageOEE(){
     /* แถวรวม/เฉลี่ย: เวลา/ชิ้น/NG = ผลรวม · A,P,Q,OEE,Pcs/Hr = ค่าเฉลี่ยตรงๆ ของตัวเลขในแต่ละแถวที่แสดง */
     const foot=rows=>{
       if(!rows.length) return '';
-      rows=rows.filter(x=>!x.isScr);   // แถวรวม/เฉลี่ย ไม่นับ Screen (ไม่นำมาคิด OEE)
-      if(!rows.length) return '';
+      const nonScr=rows.filter(x=>!x.isScr), onlyScr=!nonScr.length;
+      if(!onlyScr) rows=nonScr;   // ปนกัน: แถวรวม/เฉลี่ย ไม่นับ Screen (ไม่นำมาคิด OEE) · มีแต่ Screen: เฉลี่ยจาก Screen เอง (OEE = –)
       const sum=k=>rows.reduce((a,x)=>a+(x[k]||0),0);
       const avg=k=>{ const v=rows.map(x=>x[k]).filter(z=>z!=null); return v.length?v.reduce((a,b)=>a+b,0)/v.length:null; };
       const t={planned:sum('planned'),run:sum('run'),total:sum('total'),ng:sum('ng'),A:avg('A'),P:avg('P'),Q:avg('Q'),oee:avg('oee'),pph:avg('pph')};
-      return `<tfoot><tr>${cols.map(([k])=>`<td class="num">${k==='proc'?'รวม / เฉลี่ย (ไม่รวม Screen)':cell(k,t)}</td>`).join('')}</tr></tfoot>`;
+      return `<tfoot><tr>${cols.map(([k])=>`<td class="num">${k==='proc'?(onlyScr?'รวม / เฉลี่ย (Screen)':'รวม / เฉลี่ย (ไม่รวม Screen)'):cell(k,t)}</td>`).join('')}</tr></tfoot>`;
     };
     $('#proctbl').innerHTML=`<table><thead><tr>${cols.map(([k,t])=>`<th><button data-sort="${k}">${t}${S.sort.col===k?(S.sort.dir>0?' ↑':' ↓'):''}</button></th>`).join('')}</tr></thead><tbody>${rows.map(x=>`<tr>${cols.map(([k])=>`<td class="num">${cell(k,x)}</td>`).join('')}</tr>`).join('')}</tbody>${foot(rows)}</table>`;
     $$('[data-sort]').forEach(b=>b.onclick=()=>{const k=b.dataset.sort; S.sort = S.sort.col===k? {col:k,dir:-S.sort.dir}:{col:k,dir:k==='proc'?1:-1}; draw();});
