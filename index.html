@@ -680,6 +680,14 @@ const I18N_EXACT = {
   'เป้า NG (สะสม)':['Target NG / Day','目標NG / 日'],
   'เกินเป้า':['Over target','目標超過'],
   'ต่ำกว่าเป้า':['Under target','目標未満'],
+  'สถานะเป้าหมาย NG (สะสม)':['NG Target Status (cumulative)','NG目標ステータス (累計)'],
+  'บรรลุเป้าหมาย':['Target achieved','目標達成'],
+  'ไม่บรรลุเป้าหมาย':['Target not achieved','目標未達成'],
+  'NG จริง':['Actual NG','実績NG'],
+  'เป้า NG':['Plan NG','計画NG'],
+  'ไม่มีข้อมูลเป้า NG จึงเทียบไม่ได้':['No Plan NG data, so no comparison','計画NGデータがないため比較できません'],
+  'ยังไม่มีข้อมูล NG จริง':['No actual NG data yet','実績NGデータがまだありません'],
+  'ณ วันที่':['As of','基準日'],
   'ตัวกรองกะ หรือ กลางวัน/กลางคืน ทำให้ NG จริงน้อยลง แต่แผนไม่แยกกะ เส้นเป้า NG จึงไม่ตรงความจริง':['The shift / day-night filter reduces actual NG, but the plan is not split by shift, so the target line is not comparable.','シフト/昼夜フィルターでは実績NGが減りますが、計画はシフト別ではないため目標線とは比較できません。'],
   'ไม่มีข้อมูลเป้า (ชีต Plan NG / Input plan) จึงแสดงเฉพาะเส้น NG จริง':['No target data (Plan NG / Input plan sheet), so only the actual NG line is shown.','目標データ(Plan NG / Input planシート)がないため、実績NGの線のみ表示しています。'],
   '% NG รายเครื่อง':['% NG by Machine','設備別NG率'],
@@ -1067,25 +1075,17 @@ const groupOf = (product, proc) => {
   for (const ps of Object.values(map)) if (ps.includes(proc)) return ps[0];
   return proc;
 };
-/* กระบวนการ Screen (Screening 1 / Screening 100 / Screen 1 / Screen 100 ...) แสดงข้อมูลครบเหมือน Process อื่น (เวลา, A, P, Q, Pcs/Hr, ชิ้น, NG)
-   แต่ "ไม่นำมาคิด OEE รวม": ค่า A/P/Q/OEE/Pcs/Hr รวมคิดจาก Process ที่ไม่ใช่ Screen เท่านั้น
-   - agg ของ Screen ล้วน (เช่น แถวของ Process Screen หรือกรองเฉพาะ Screen) → ได้ A, P, Q, Pcs/Hr ของ Screen เอง แต่ OEE = null
-   - agg ที่ปนกัน → ตัวเลขหลักไม่รวม Screen และมี .scr = {A,P,Q,pph,...} ของ Screen แยกให้ใช้แสดง %P */
+/* กระบวนการ Screen (Screening 1 / Screening 100 / Screen 1 / Screen 100 ...) ไม่นำมาคิด OEE (A, P, Q, OEE, Pcs/Hr) */
 const isScreen = p => /screen/i.test(String(p||''));
 function agg(rs){
-  const mk=()=>({n:0,planned:0,run:0,down:0,ideal:0,total:0,good:0});
-  const m=mk(), s=mk(); let total=0,good=0,ng=0;
+  let planned=0,run=0,down=0,ideal=0,total=0,good=0,ng=0, oTotal=0,oGood=0;   // total/good/ng = ทุก Process ; oTotal/oGood = เฉพาะที่ไม่ใช่ Screen (ใช้คิด OEE)
   for (const r of rs){
     total+=r.total; good+=r.good; ng+=r.ng;
-    const t=isScreen(r.proc)?s:m; t.n++;
-    t.planned+=r.planned; t.run+=r.run; t.down+=r.down; t.ideal+=r.total*r.ct/60; t.total+=r.total; t.good+=r.good;
+    if (isScreen(r.proc)) continue;
+    planned+=r.planned; run+=r.run; down+=r.down; ideal+=r.total*r.ct/60; oTotal+=r.total; oGood+=r.good;
   }
-  const rat=t=>({A:t.planned?t.run/t.planned:null, P:t.run?t.ideal/t.run:null, Q:t.total?t.good/t.total:null, pph:t.run?t.total/(t.run/60):null});
-  const scrOnly=s.n>0 && s.n===rs.length;
-  const base=scrOnly?s:m, {A,P,Q,pph}=rat(base);
-  return {n:rs.length,planned:base.planned,run:base.run,down:base.down,ideal:base.ideal,total,good,ng,A,P,Q,
-    oee:(!scrOnly&&A!=null&&P!=null&&Q!=null)?A*P*Q:null, pph, ngp:total?ng/total:null,
-    isScr:scrOnly, scr:s.n?Object.assign({},s,rat(s)):null};
+  const A=planned?run/planned:null, P=run?ideal/run:null, Q=oTotal?oGood/oTotal:null;
+  return {n:rs.length,planned,run,down,ideal,total,good,ng,A,P,Q,oee:(A!=null&&P!=null&&Q!=null)?A*P*Q:null,pph:run?oTotal/(run/60):null,ngp:total?ng/total:null};
 }
 const groupBy = (arr, f) => { const m=new Map(); for (const x of arr){ const k=f(x); if(!m.has(k)) m.set(k,[]); m.get(k).push(x);} return m; };
 function dateRange(from,to){
@@ -1672,13 +1672,6 @@ function renderFilters(){
 function titleHTML(t){ const f=F(); return `<div class="page-title"><h1>${esc(t)}</h1><span>${S.product} · ${esc(CONFIG.products[S.product].name)}${f?` · ${fmtD(f.from,true)} – ${fmtD(f.to,true)}`:''}</span></div>`; }
 
 /* ---------------------------------------------------------------- pages */
-/* สรุป Screen ใต้การ์ด OEE: ไม่นำมาคิด OEE แต่แสดง A / P / Q / Pcs/Hr */
-function screenNote(a){
-  const x=a.isScr?a:a.scr; if(!x) return '';
-  const pph=x.pph==null?'–':nf(Math.ceil(x.pph),0);
-  return `<div class="card" style="margin:-4px 0 25px;padding:12px 16px"><b>Screen</b> <span style="opacity:.7">(ไม่นำมาคิด OEE${a.isScr?' · ตัวกรองนี้เป็น Screen ล้วน จึงไม่มีค่า OEE':''})</span>
-    · Availability <b>${pct(x.A)}</b> · <b>Performance (%P) ${pct(x.P)}</b> · Quality <b>${pct(x.Q)}</b> · Pcs/Hr <b>${pph}</b> · ผลิต <b>${nf(x.total)}</b> ชิ้น</div>`;
-}
 function pageOverview(){
   const rs=filteredRows(); const a=agg(rs); const T=S.targets; const f=F();
   const pv=planVsActual(); const plan=pv.reduce((s,x)=>s+x.plan,0); const actual=a.total;
@@ -1703,7 +1696,6 @@ function pageOverview(){
      ${kpiHTML('Performance', pct(a.P), gP.t, gP.c, statusOf(a.P,T.p))}
      ${kpiHTML('Quality', pct(a.Q), gQ.t, gQ.c, statusOf(a.Q,T.q))}
    </div>
-   ${screenNote(a)}
    <div class="grid g1">
      ${card('daily','OEE รายวัน','',380)}
    </div>
@@ -1751,7 +1743,7 @@ function procStats(o){
   return [...g.entries()].map(([p,x])=>Object.assign({proc:p},agg(x)));
 }
 function pageOEE(){
-  const T=S.targets; let st=procStats({ignoreX:'proc'}).filter(x=>x.run>0||x.total>0);   // รวม Screen ด้วย (แสดง A/P/Q แต่ OEE = –)
+  const T=S.targets; let st=procStats({ignoreX:'proc'}).filter(x=>!isScreen(x.proc)&&(x.run>0||x.total>0));
   const order=[...st].sort((a,b)=>(a.oee??9)-(b.oee??9)); const labels=order.map(x=>x.proc);
   const h=Math.max(260,order.length*26+56);
   $('#view').innerHTML = titleHTML('OEE รายเครื่อง') + `${card('o_daily','OEE รายวัน','',360)}<div style="height:14px"></div><div class="grid g2">
@@ -1761,8 +1753,7 @@ function pageOEE(){
    <div style="height:14px"></div>
    ${card('o_pph','Pcs/Hr ต่อ Process','',h)}
    <div style="height:14px"></div>
-   <section class="card"><div class="head"><div><h3>ตารางรายเครื่อง</h3></div></div><div class="scroll" id="proctbl"></div>
-   <p class="note">Process ที่เป็น Screen แสดงข้อมูลครบ (Availability / Performance / Quality / Pcs/Hr) แต่ไม่นำมาคิด OEE และไม่นับในแถวรวม/เฉลี่ย</p></section>`;
+   <section class="card"><div class="head"><div><h3>ตารางรายเครื่อง</h3></div></div><div class="scroll" id="proctbl"></div></section>`;
   bindCards();
   /* กราฟเชิงซ้อนด้านบนสุด: แท่ง = OEE รายวัน · เส้น = Availability / Performance / Quality (ตามตัวกรองเครื่อง/กะ ที่เลือก) */
   { const f=F(); const dates=dateRange(f.from,f.to); const byD=groupBy(filteredRows({ignoreX:'date'}),r=>r.date); const ag=dates.map(d=>byD.has(d)?agg(byD.get(d)):null);
@@ -1791,16 +1782,14 @@ function pageOEE(){
   const cols=[['proc','Process'],['planned','เวลาแผน (นาที)'],['run','เดินเครื่อง (นาที)'],['A','Avail.'],['P','Perf.'],['Q','Qual.'],['oee','OEE'],['total','ผลิต (ชิ้น)'],['ng','NG'],['pph','Pcs/Hr']];
   const draw=()=>{
     const {col,dir}=S.sort; const rows=(S.xf.procs.size?st.filter(x=>S.xf.procs.has(x.proc)):[...st]).sort((a,b)=>{const x=a[col],y=b[col]; if(typeof x==='string'||typeof y==='string') return String(x).localeCompare(String(y))*dir; return ((x??-1)-(y??-1))*dir;});
-    const cell=(k,x)=>{ if(['A','P','Q'].includes(k)) return pct(x[k],1); if(k==='oee'){ if(x.oee==null) return '–'; const up=x.oee*100>=T.oee; return `<span class="${up?'up':'down'}">${up?'▲':'▼'} ${pct(x.oee,1)}</span>`;} if(k==='pph') return nf(x.pph,1); if(k==='proc') return esc(x.proc)+(x.isScr?' <small style="opacity:.65">· ไม่คิด OEE</small>':''); return nf(x[k]); };
+    const cell=(k,x)=>{ if(['A','P','Q'].includes(k)) return pct(x[k],1); if(k==='oee'){ if(x.oee==null) return '–'; const up=x.oee*100>=T.oee; return `<span class="${up?'up':'down'}">${up?'▲':'▼'} ${pct(x.oee,1)}</span>`;} if(k==='pph') return nf(x.pph,1); if(k==='proc') return esc(x.proc); return nf(x[k]); };
     /* แถวรวม/เฉลี่ย: เวลา/ชิ้น/NG = ผลรวม · A,P,Q,OEE,Pcs/Hr = ค่าเฉลี่ยตรงๆ ของตัวเลขในแต่ละแถวที่แสดง */
     const foot=rows=>{
       if(!rows.length) return '';
-      const nonScr=rows.filter(x=>!x.isScr), onlyScr=!nonScr.length;
-      if(!onlyScr) rows=nonScr;   // ปนกัน: แถวรวม/เฉลี่ย ไม่นับ Screen (ไม่นำมาคิด OEE) · มีแต่ Screen: เฉลี่ยจาก Screen เอง (OEE = –)
       const sum=k=>rows.reduce((a,x)=>a+(x[k]||0),0);
       const avg=k=>{ const v=rows.map(x=>x[k]).filter(z=>z!=null); return v.length?v.reduce((a,b)=>a+b,0)/v.length:null; };
       const t={planned:sum('planned'),run:sum('run'),total:sum('total'),ng:sum('ng'),A:avg('A'),P:avg('P'),Q:avg('Q'),oee:avg('oee'),pph:avg('pph')};
-      return `<tfoot><tr>${cols.map(([k])=>`<td class="num">${k==='proc'?(onlyScr?'รวม / เฉลี่ย (Screen)':'รวม / เฉลี่ย (ไม่รวม Screen)'):cell(k,t)}</td>`).join('')}</tr></tfoot>`;
+      return `<tfoot><tr>${cols.map(([k])=>`<td class="num">${k==='proc'?'รวม / เฉลี่ย':cell(k,t)}</td>`).join('')}</tr></tfoot>`;
     };
     $('#proctbl').innerHTML=`<table><thead><tr>${cols.map(([k,t])=>`<th><button data-sort="${k}">${t}${S.sort.col===k?(S.sort.dir>0?' ↑':' ↓'):''}</button></th>`).join('')}</tr></thead><tbody>${rows.map(x=>`<tr>${cols.map(([k])=>`<td class="num">${cell(k,x)}</td>`).join('')}</tr>`).join('')}</tbody>${foot(rows)}</table>`;
     $$('[data-sort]').forEach(b=>b.onclick=()=>{const k=b.dataset.sort; S.sort = S.sort.col===k? {col:k,dir:-S.sort.dir}:{col:k,dir:k==='proc'?1:-1}; draw();});
@@ -1915,12 +1904,25 @@ function pageNG(){
     : (shiftFiltered()&&!hasNgP) ? '<p class="note">ตัวกรองกะ หรือ กลางวัน/กลางคืน ทำให้ NG จริงน้อยลง แต่แผนไม่แยกกะ เส้นเป้า NG จึงไม่ตรงความจริง</p>' : '';
   const partNote = (hasNgP && (S.xf.parts.size || (f.parts||[]).length)) ? '<p class="note">เป้า NG จากชีต Plan NG ไม่แยก Part No. เส้นเป้าจึงไม่ถูกกรองตาม Part</p>' : '';
   const cumNote = cumNote0 + partNote;
+  /* ---- Scoreboard สถานะเป้าหมาย NG (แทน %Quality) ----
+     เทียบ NG จริงสะสม กับ เป้า NG สะสม ณ วันล่าสุดที่มีข้อมูลจริง (ค่าเดียวกับจุดสุดท้ายของกราฟ NG สะสม)
+     NG จริง ≤ เป้า = บรรลุเป้าหมาย (เขียว) · NG จริง > เป้า = ไม่บรรลุเป้าหมาย (แดง) */
+  let liA=-1; for (let i=cumA.length-1;i>=0;i--) if (cumA[i]!=null){ liA=i; break; }
+  let ngSt;
+  if (!planOK || liA<0 || cumT[liA]==null){
+    ngSt={val:'–',gap:trl(!planOK?'ไม่มีข้อมูลเป้า NG จึงเทียบไม่ได้':'ยังไม่มีข้อมูล NG จริง'),st:''};
+  } else {
+    const A=cumA[liA], T=cumT[liA], ok=A<=T, df=Math.abs(A-T);
+    ngSt={ st:ok?'st-green':'st-red',
+      val:(ok?'✓ ':'✕ ')+trl(ok?'บรรลุเป้าหมาย':'ไม่บรรลุเป้าหมาย'),
+      gap:`${trl('ณ วันที่')} ${fmtD(cDates[liA])} · ${trl('NG จริง')} ${nf(A)} · ${trl('เป้า NG')} ${nf(T)} · ${df===0?'':trl(ok?'ต่ำกว่าเป้า':'เกินเป้า')+' '+trl(nf(df)+' ชิ้น')}`.replace(/ · $/,'') };
+  }
   const gp=[...groupBy(ngF({ignoreX:'proc'}),r=>r.proc).entries()].map(([p,x])=>({p,...agg(x)})).filter(x=>x.total>0).sort((a,b)=>(b.ngp||0)-(a.ngp||0));
   /* NG ตาม Part No. — ignoreX:'part' เพื่อให้ Part อื่นยังแสดง (จาง) เมื่อมีการเลือก Part อยู่ */
   const pm=[...groupBy(ngF({ignoreX:'part'}),r=>partKey(r.part)).entries()].map(([k,x])=>({k,lbl:k||trl('(ไม่ระบุ)'),...agg(x)})).filter(x=>x.total>0||x.ng>0).sort((a,b)=>(b.ng-a.ng)||a.k.localeCompare(b.k,undefined,{numeric:true}));
   const hBar=Math.max(460,Math.max(gp.length,pm.length)*26+60);
   $('#view').innerHTML=titleHTML('งานเสีย (NG)')+`<div class="chips"><label class="chip"><input type="checkbox" id="ngInd" ${S.ngInduction?'checked':''}> ไม่นับ NG ของ Induction</label></div>
-   <div class="grid g3 kpis">${kpiHTML('NG (ชิ้น)',nf(a.ng),`จากยอดผลิต ${nf(a.total)} ชิ้น`)}${kpiHTML('% NG',pct(a.ngp,2),'')}${kpiHTML('Quality',pct(a.Q,2),gapOf(a.Q,S.targets.q).t,gapOf(a.Q,S.targets.q).c,statusOf(a.Q,S.targets.q))}</div>
+   <div class="grid g3 kpis">${kpiHTML('NG (ชิ้น)',nf(a.ng),`จากยอดผลิต ${nf(a.total)} ชิ้น`)}${kpiHTML('% NG',pct(a.ngp,2),'')}${kpiHTML(trl('สถานะเป้าหมาย NG (สะสม)'),ngSt.val,ngSt.gap,'',ngSt.st)}</div>
    <div class="grid g1" style="margin-bottom:14px">${card('n_cum','NG สะสม: เป้า vs จริง',(hasNgP?'เป้า NG = ชีต Plan NG · ':'เป้า NG = แผนผลิต × '+nfT+'% · ')+'สะสมตั้งแต่ต้นช่วง รวม NG ของทุก Process (รวม Screening)',380,cumNote)}</div>
    <div class="grid g1" style="margin-bottom:14px">${card('n_day','NG รายวัน','ชิ้น',340)}</div>
    <div class="grid g2" style="margin-bottom:14px">${card('n_part','NG ตาม Part No.',trl('คลิกเพื่อกรองข้ามกราฟ'),hBar)}${card('n_proc','% NG รายเครื่อง',trl('คลิกเพื่อกรองข้ามกราฟ'),hBar)}</div>
@@ -1955,7 +1957,7 @@ function pageNG(){
 }
 
 /* คอลัมน์ของเมทริกซ์ แยกตามผลิตภัณฑ์: [regex ของชื่อ Process กลุ่ม, หัวคอลัมน์] (ตรงกติกาแรกก่อนใช้อันนั้น)
-   Process ที่ไม่ตรงกติกาไหนจะแสดงเป็นคอลัมน์ชื่อเดิม · Screening แสดงเป็นคอลัมน์ของตัวเองท้ายตาราง */
+   Process ที่ไม่ตรงกติกาไหนจะแสดงเป็นคอลัมน์ชื่อเดิม · Screening ไม่แสดงในเมทริกซ์ */
 const SOP_G2='Grinding 1,2 + Milling + M8,M9';   // SOP: Grinding SOP Set5 / Set6
 const PLAN_COLS = {
   SOP:[['Cutting'],['Cold Forging'],['Lathe 1,2,3'],['Rolling'],['Induction'],['Grinding 1,2'],[SOP_G2]],   // SOP ใช้ SOP_LINES (ด้านล่าง) แทน regex
@@ -2007,7 +2009,9 @@ const PLAN_PARTS = {
   VOP:{'Lathe':VOP_PARTS,'Drilling':['10290'],'Deburring':['10290'],'Grinding 1,2':VOP_PARTS,'Grinding 3':VOP_PARTS}
 };
 const partAllowed=(prod,col,part)=>{ const a=(PLAN_PARTS[prod]||{})[col]; return !a || a.includes(part) || a.includes(part.replace(/^Y1(?=\d)/,'')); };
+const PLAN_HIDE = /screen/i;   // ลบบรรทัดนี้ถ้าอยากให้แสดงคอลัมน์ Screening ด้วย
 function planCol(prod,g){
+  if (PLAN_HIDE.test(g)) return null;
   for (const a of (PLAN_COLS[prod]||[])) if (a.length>1 && a[0].test(g)) return a[1];
   return g;
 }
@@ -2119,16 +2123,16 @@ function pagePlan(){
   const cells=new Map();               // part -> Map(col -> {plan,actual})
   const seen=new Set(); const outside=new Map();   // outside = ไลน์/Part ที่ไม่อยู่ใน SOP
   for (const x of all){
+    if (PLAN_HIDE.test(x.group)) continue;
     if (!x.plan && !x.actual) continue;
     const part=String(x.part).replace(/^(\d+)[LS]$/,'$1');
     let col;
     if (LINE_RULES[S.product]){
       const L=sopLine(x.group,S.product);
-      if (!L && isScreen(x.group)) col=x.group;   // Screening: คอลัมน์ของตัวเอง ไม่จำกัด Part
-      else if (!L || !L.parts.includes(part)){
+      if (!L || !L.parts.includes(part)){
         const k=x.group+' · '+part; const o=outside.get(k)||{plan:0,actual:0}; o.plan+=x.plan; o.actual+=x.actual; outside.set(k,o); continue;
       }
-      if (L) col=L.col;
+      col=L.col;
     } else {
       col=planCol(S.product,x.group); if (!col) continue;
       if (!partAllowed(S.product,col,part)) continue;
@@ -2152,7 +2156,7 @@ function pagePlan(){
     <thead><tr><th class="corner"></th>${cols.map(c=>`<th>${esc(c)}</th>`).join('')}</tr></thead>
     <tbody>${parts.map(p=>`<tr><th scope="row">${esc(p)}</th>${cols.map(c=>{ const x=cells.get(p).get(c); if(!x) return '<td class="na"></td>'; const v=net(x); return `<td class="${cls(v)}" title="Plan ${nf(x.plan)} · Actual ${nf(x.actual)}">${sg(v)}</td>`; }).join('')}</tr>`).join('')}
     <tr class="sum"><th scope="row">Sum</th>${colSum.map(v=>`<td class="${cls(v)}">${sg(v)}</td>`).join('')}</tr></tbody></table></div>
-    <p class="note">ค่า = ผลิตจริง − แผน (ชิ้น) · เขียว = เกินแผน · แดง = ต่ำกว่าแผน · เหลือง = ตรงแผน · เทา = ไม่มีแผน/ไม่ผลิต · Screening แสดงเป็นคอลัมน์ของตัวเอง (ไม่คิด OEE) · เอาเมาส์ชี้ช่องเพื่อดู Plan / Actual</p>${outside.size?`<p class="note">นอก SOP (ไม่นับในตาราง): ${[...outside].slice(0,8).map(([k,o])=>esc(k)+' (แผน '+nf(o.plan)+' / จริง '+nf(o.actual)+')').join(' · ')}${outside.size>8?' …':''}</p>`:''}`
+    <p class="note">ค่า = ผลิตจริง − แผน (ชิ้น) · เขียว = เกินแผน · แดง = ต่ำกว่าแผน · เหลือง = ตรงแผน · เทา = ไม่มีแผน/ไม่ผลิต · Screening ไม่แสดงในตาราง · เอาเมาส์ชี้ช่องเพื่อดู Plan / Actual</p>${outside.size?`<p class="note">นอก SOP (ไม่นับในตาราง): ${[...outside].slice(0,8).map(([k,o])=>esc(k)+' (แผน '+nf(o.plan)+' / จริง '+nf(o.actual)+')').join(' · ')}${outside.size>8?' …':''}</p>`:''}`
     : `<div class="empty"><h2>ไม่มีข้อมูลในช่วงที่เลือก</h2></div>`;
 
   $('#view').innerHTML=titleHTML('แผน vs ผลิตจริง')+(noCmp?`<div class="warn">ตัวกรองกะ หรือ กลางวัน/กลางคืน ทำให้ยอดผลิตจริงน้อยลง แต่ Plan ไม่แยกกะ ผลต่างจึงไม่ตรงความจริง ให้ตั้งเป็น “ทุกกะ” ก่อนอ่านหน้านี้</div>`:'')+
