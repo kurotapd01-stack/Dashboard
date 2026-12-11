@@ -521,7 +521,8 @@ const CONFIG = {
   apiKey: '',                 // Google API Key (ว่างไว้ได้ ถ้าจะกรอกในหน้า "ข้อมูลและเป้าหมาย")
   refreshSec: 3600,           // ดึงข้อมูลผลิตภัณฑ์ที่เปิดอยู่ทุกกี่วินาที (3600 = ทุก 1 ชั่วโมง, 0 = ปิด) · ปุ่ม "รีเฟรชตอนนี้" ยังกดดึงเองได้ตลอด
   bgRefreshSec: 3600,         // ดึงข้อมูลผลิตภัณฑ์อื่นที่ไม่ได้เปิดอยู่ทุกกี่วินาที (0 = ปิด)
-  sheetNames: { combined: 'Combined', plan: 'Input plan', ngPlan: 'Plan NG', events: 'Events' },   // ชื่อแท็บในแต่ละไฟล์ Sheets
+  sheetNames: { combined: 'Combined', plan: 'Input plan', ngPlan: 'Plan NG', events: 'Events' },
+  archiveTabs: { combined: 'Combined', plan: 'Input plan', ngPlan: 'Plan NG' },   // ชื่อแท็บในไฟล์ Archive (ข้อมูลย้อนหลังที่ก็อปไปวางเอง) · หัวคอลัมน์ต้องเหมือนไฟล์หลักทุกตัว   // ชื่อแท็บในแต่ละไฟล์ Sheets
   targets: { oee: 85, a: 90, p: 95, q: 99, ng: 1 },
   products: {
     SOP: { name: 'Shaft Oil Pump', sheetId: '1CsYo5t9JQ4vMLh_ShrjsLBeb93hOmwf1Fbkg2T8iGS4', combinedUrl: '', planUrl: '' },
@@ -556,6 +557,14 @@ const EN_MON = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov
 const fmtD = (iso, y=false) => { const [Y,M,D]=iso.split('-').map(Number);
   if (LANG==='ja') return y ? `${Y}年${M}月${D}日` : `${M}月${D}日`;
   return `${D} ${(LANG==='en'?EN_MON:TH_M)[M-1]}${y?' '+Y:''}`; };
+const fmtM = ym => { const [Y,M]=ym.split('-').map(Number); return LANG==='ja' ? `${Y}年${M}月` : `${(LANG==='en'?EN_MON:TH_M)[M-1]} ${Y}`; };
+/* มุมมองกราฟรายวัน/รายเดือน (ปุ่มสลับในแถบตัวกรอง · ผู้ใช้กดเอง) → แบ่งวันที่เป็น bucket */
+function buckets(dates){
+  if (S.gran!=='month') return dates.map(d=>({k:d,dates:[d],label:fmtD(d)}));
+  const m=new Map(); for (const d of dates){ const k=d.slice(0,7); if (!m.has(k)) m.set(k,[]); m.get(k).push(d); }
+  return [...m].map(([k,ds])=>({k,dates:ds,label:fmtM(k)}));
+}
+const bRows = (byD,b) => { const out=[]; for (const d of b.dates){ const x=byD.get(d); if (x) for (const r of x) out.push(r); } return out; };
 const nf = (v, d=0) => v==null || !isFinite(v) ? '–' : Number(v).toLocaleString('en-US',{minimumFractionDigits:d,maximumFractionDigits:d});
 const pct = (v, d=2) => v==null || !isFinite(v) ? '–' : (v*100).toFixed(d)+'%';
 const store = {
@@ -680,6 +689,17 @@ const I18N_EXACT = {
   'เป้า NG (สะสม)':['Target NG / Day','目標NG / 日'],
   'เกินเป้า':['Over target','目標超過'],
   'ต่ำกว่าเป้า':['Under target','目標未満'],
+  'มุมมองกราฟ':['Chart view','グラフ表示'],
+  'รายวัน':['Daily','日別'],
+  'รายเดือน':['Monthly','月別'],
+  'เดือน':['Month','月'],
+  'OEE รายเดือน':['Monthly OEE','月別OEE'],
+  'NG รายเดือน':['Monthly NG','月別NG'],
+  'Google Sheets Archive (ข้อมูลย้อนหลัง) ของ':['Google Sheets Archive (historical data) for','Google Sheets アーカイブ(過去データ):'],
+  'โหลด / รีเฟรช Archive':['Load / Refresh Archive','アーカイブを読込/更新'],
+  'ล้าง Archive ที่เก็บไว้':['Clear stored Archive','保存済みアーカイブを削除'],
+  'ยังไม่ได้ตั้งค่า Archive':['Archive is not set up','アーカイブ未設定'],
+  'ยังไม่ได้โหลด Archive (กดปุ่มด้านบน)':['Archive not loaded yet (press the button above)','アーカイブ未読込 (上のボタンを押してください)'],
   'สถานะเป้าหมาย NG (สะสม)':['NG Target Status (cumulative)','NG目標ステータス (累計)'],
   'บรรลุเป้าหมาย':['Target achieved','目標達成'],
   'ไม่บรรลุเป้าหมาย':['Target not achieved','目標未達成'],
@@ -762,6 +782,15 @@ const I18N_PATS = [
   [/ผิดพลาด: /g,'Error: ','エラー: '],
   [/โหลดแล้ว (\S+) รายการ/g,'Loaded $1 records','$1 件を読み込み済み'],
   [/ข้อมูลถึง /g,'data up to ','データ最終日 '],
+  [/^Archive (\S+) รายการ/g,'Archive $1 records','アーカイブ $1 件'],
+  [/Plan NG (\d[\d,]*) วัน/g,'Plan NG $1 days','Plan NG $1 日'],
+  [/โหลดเมื่อ /g,'loaded ','読込 '],
+  [/ข้ามข้อมูลซ้ำกับข้อมูลสด (\S+) รายการ/g,'Skipped $1 records duplicated with live data','ライブデータと重複する$1件をスキップ'],
+  [/ยังไม่ได้ใส่ Spreadsheet ID ของ Archive (\S+) ใน ARCHIVE_IDS/g,'Archive Spreadsheet ID for $1 is not set in ARCHIVE_IDS','$1 のアーカイブSpreadsheet IDがARCHIVE_IDSに未設定です'],
+  [/Archive ของ (\S+): ใช้ Apps Script \(ตั้ง Spreadsheet ID ของ Archive ใน ARCHIVE_IDS ของไฟล์ DashboardAPI.gs\)/g,'Archive for $1: via Apps Script (set the Archive Spreadsheet ID in ARCHIVE_IDS in DashboardAPI.gs)','$1 のアーカイブ: Apps Script経由 (DashboardAPI.gsのARCHIVE_IDSにアーカイブのSpreadsheet IDを設定)'],
+  [/ไม่พบแท็บ "(.*?)" ในไฟล์ Archive (\S+)/g,'Tab "$1" not found in the $2 Archive file','$2 のアーカイブファイルにタブ「$1」が見つかりません'],
+  [/ยังไม่ได้ใส่ลิงก์ Google Sheets ของ Archive/g,'No Archive Google Sheets link entered','アーカイブのGoogle Sheetsリンクが未入力です'],
+  [/Archive ต้องใช้ Google API Key \(กรอกในช่อง Google API Key\)/g,'Archive requires a Google API Key (enter it in the Google API Key field)','アーカイブにはGoogle APIキーが必要です (Google API Keyの欄に入力してください)'],
   [/แผน (\d[\d,]*) แถว/g,'plan $1 rows','計画 $1 行'],
   [/แผน ยังไม่มี/g,'plan: none yet','計画: なし'],
   [/แท็บ Input plan: /g,'Input plan tab: ','Input planタブ: '],
@@ -1117,7 +1146,7 @@ const S = {
   urls: store.get(KEY_URLS,{}),
   api: Object.assign({ids:{}}, store.get(KEY_API,{})),   // {key, ids:{SOP:'..'}} กรอกจากหน้าข้อมูล
   targets: Object.assign({}, CONFIG.targets, store.get(KEY_TARGETS,{})),
-  lossPlan: false, lossCat: 'all', ngInduction: false, planHideZero: true, procOpen: false, partOpen: false,
+  gran: 'day', lossPlan: false, lossCat: 'all', ngInduction: false, planHideZero: true, procOpen: false, partOpen: false,
   sort: {col:'oee', dir:1},
   xf: {dates:new Set(), procs:new Set(), parts:new Set(), reasons:new Set(), issue:new Set(), ngNote:new Set(), ltNote:new Set()}     // ตัวกรองข้ามกราฟ (คลิกที่กราฟ) ; หมวด Loss ใช้ S.lossCat
 };
@@ -1188,8 +1217,8 @@ async function fetchCSV(url){
   if (!res.ok) throw new Error('โหลดไม่สำเร็จ ('+res.status+')');
   return parseCSV(await res.text());
 }
-async function fetchScript(src, p){
-  const u = src.url.split('?')[0] + '?api=dashboard&product=' + encodeURIComponent(p) + (src.token ? '&token=' + encodeURIComponent(src.token) : '');
+async function fetchScript(src, p, extra=''){
+  const u = src.url.split('?')[0] + '?api=dashboard&product=' + encodeURIComponent(p) + (src.token ? '&token=' + encodeURIComponent(src.token) : '') + extra;
   let res;
   try{ res = await fetch(u, {cache:'no-store'}); }catch(e){ throw new Error('เชื่อมต่อ Apps Script ไม่ได้ — ตรวจลิงก์ และตั้งสิทธิ์เข้าถึงเป็น “Anyone”'); }
   if (!res.ok) throw new Error('Apps Script ตอบกลับ '+res.status);
@@ -1226,6 +1255,76 @@ function hashStr(s){
   h2=Math.imul(h2^(h2>>>16),2246822507)^Math.imul(h1^(h1>>>13),3266489909);
   return (4294967296*(2097151&h2)+(h1>>>0)).toString(36)+':'+s.length;
 }
+/* ===================== Archive: ข้อมูลย้อนหลังระยะยาว (ชีตแยกที่ก็อปไปวางเอง) =====================
+   - ไฟล์ Archive ใช้หัวคอลัมน์เหมือนแท็บ Combined / Input plan / Plan NG ของไฟล์หลักทุกตัว (วางแบบ Paste values)
+   - อ่านผ่าน Sheets API (ต้องมี Google API Key + แชร์ไฟล์เป็น "ทุกคนที่มีลิงก์ (ผู้ดู)")
+   - โหลดเฉพาะเมื่อกดปุ่มในหน้า "ข้อมูลและเป้าหมาย" แล้วเก็บไว้ในเบราว์เซอร์ (IndexedDB) · ครั้งถัดไปที่เปิดแอปจะใช้ข้อมูลที่เก็บไว้ ไม่ดึงใหม่เอง
+   - รวมกับข้อมูลสด: เอาจาก Archive เฉพาะวันที่ "ก่อนวันแรกของข้อมูลสด" (ตัดข้อมูลซ้ำ) */
+const IDB = {
+  db: null,
+  open(){ return new Promise((ok,no)=>{ if (this.db) return ok(this.db); if (!window.indexedDB) return no(new Error('no idb'));
+    const rq=indexedDB.open('oee-archive',1); rq.onupgradeneeded=()=>rq.result.createObjectStore('kv'); rq.onsuccess=()=>{ this.db=rq.result; ok(this.db); }; rq.onerror=()=>no(rq.error); }); },
+  async get(k){ try{ const db=await this.open(); return await new Promise(ok=>{ const r=db.transaction('kv').objectStore('kv').get(k); r.onsuccess=()=>ok(r.result||null); r.onerror=()=>ok(null); }); }catch(e){ return null; } },
+  async set(k,v){ try{ const db=await this.open(); return await new Promise(ok=>{ const t=db.transaction('kv','readwrite'); t.objectStore('kv').put(v,k); t.oncomplete=()=>ok(true); t.onerror=()=>ok(false); }); }catch(e){ return false; } },
+  async del(k){ try{ const db=await this.open(); return await new Promise(ok=>{ const t=db.transaction('kv','readwrite'); t.objectStore('kv').delete(k); t.oncomplete=()=>ok(true); t.onerror=()=>ok(false); }); }catch(e){ return false; } }
+};
+const archKey = p => 'arch.'+APP+'.'+p;
+const archIdOf = p => extractSheetId((S.api.arch&&S.api.arch[p])||'');
+const archSrcId = p => scriptUrlOf() ? 'script' : archIdOf(p);   // ใช้ Apps Script ถ้าตั้งไว้ (Archive ID อยู่ใน DashboardAPI.gs) · ไม่งั้นอ่านผ่าน Sheets API
+const minDate = rows => { let m='9999'; for (const r of rows) if (r.date<m) m=r.date; return m; };
+/* รวมข้อมูลสด (slot.live) + Archive (slot.arch) → slot.rows / plan / ngPlan */
+function mergeArchive(p){
+  const slot=S.data[p]; if (!slot||!slot.live) return;
+  const L=slot.live; let rows=L.rows, plan=L.plan, ngPlan=L.ngPlan; slot.archInfo=null; slot.archError='';
+  const a=slot.arch;
+  if (a && a.comb){
+    try{
+      const ar=buildCombined(a.comb); const cut=minDate(L.rows); const ids=new Set(L.rows.map(r=>r.id));
+      const add=ar.filter(r=>r.date<cut && !ids.has(r.id));
+      rows=add.concat(L.rows); rows.skipped=L.rows.skipped;
+      rows.cols=Object.assign({},ar.cols||{}); for (const k of Object.keys(L.rows.cols||{})) rows.cols[k]=!!(rows.cols[k]||L.rows.cols[k]);
+      let pAdd=0, nAdd=0;
+      if (a.plan && a.plan.length){
+        const ap=buildPlan(a.plan,p); const pc=L.plan?minDate(L.plan.rows):'9999'; const add2=ap.rows.filter(r=>r.date<pc); pAdd=add2.length;
+        plan = L.plan ? Object.assign({},L.plan,{rows:add2.concat(L.plan.rows)}) : Object.assign({},ap,{rows:add2});
+      }
+      if (a.ngp && a.ngp.length){
+        const an=buildNgPlan(a.ngp,p);
+        if (an){ const nc=L.ngPlan?minDate(L.ngPlan.rows):'9999'; const add3=an.rows.filter(r=>r.date<nc); nAdd=add3.length;
+          ngPlan = L.ngPlan ? Object.assign({},L.ngPlan,{rows:add3.concat(L.ngPlan.rows)}) : Object.assign({},an,{rows:add3}); }
+      }
+      let from='9999',to='0000'; for (const r of add){ if (r.date<from) from=r.date; if (r.date>to) to=r.date; }
+      slot.archInfo={n:add.length, total:ar.length, from:add.length?from:null, to:add.length?to:null, planRows:pAdd, ngRows:nAdd, at:a.at};
+    }catch(e){ slot.archError=String(e.message||e); }
+  }
+  slot.rows=rows; slot.plan=plan; slot.ngPlan=ngPlan; slot._mergedArch=a||null;
+}
+async function loadArchiveCache(p){
+  const slot=S.data[p]=S.data[p]||{rows:[],plan:null};
+  if (slot.arch!==undefined) return;
+  slot.arch=null; const c=await IDB.get(archKey(p));
+  if (c && c.id===archSrcId(p)) slot.arch=c;
+}
+async function fetchArchive(p){
+  const slot=S.data[p]=S.data[p]||{rows:[],plan:null};
+  let id, comb, plan, ngp;
+  if (scriptUrlOf()){
+    id='script'; const j=await fetchScript({url:scriptUrlOf(), token:scriptTokenOf()}, p, '&archive=1');
+    comb=j.combined||[]; plan=j.plan||null; ngp=j.ngPlan||null;
+  } else {
+    id=archIdOf(p); const key=apiKeyOf();
+    if (!id) throw new Error('ยังไม่ได้ใส่ลิงก์ Google Sheets ของ Archive');
+    if (!key) throw new Error('Archive ต้องใช้ Google API Key (กรอกในช่อง Google API Key)');
+    const t=CONFIG.archiveTabs;
+    [comb,plan,ngp]=await Promise.all([ fetchSheet(id,key,t.combined), fetchSheet(id,key,t.plan).catch(()=>null), fetchSheet(id,key,t.ngPlan).catch(()=>null) ]);
+  }
+  buildCombined(comb);                                   // ตรวจหัวคอลัมน์ก่อนเก็บ ถ้าผิดจะ throw และไม่ทับข้อมูลเดิม
+  const a={id,comb,plan,ngp,at:Date.now()};
+  slot.arch=a; await IDB.set(archKey(p),a);
+  mergeArchive(p); syncFilters(p);
+  return true;
+}
+async function clearArchive(p){ const slot=S.data[p]; if (slot){ slot.arch=null; await IDB.del(archKey(p)); mergeArchive(p); syncFilters(p); } }
 const LIVE = {syncing:false, dirty:false, t1:null, t2:null};
 function loadProduct(p){
   const slot = S.data[p] = S.data[p] || {rows:[],plan:null};
@@ -1237,6 +1336,7 @@ function loadProduct(p){
 async function _loadProduct(p, slot){
   const src = sourceOf(p); if (!src) return false;
   slot.changed = false;
+  await loadArchiveCache(p);
   try{
     let comb, plan=null, planNote='', ngp=null, evs=null;
     if (src.type==='script'){
@@ -1258,11 +1358,13 @@ async function _loadProduct(p, slot){
     if (changed){                                    // แปลงข้อมูลใหม่เฉพาะเมื่อชีตเปลี่ยนจริง
       const rows = buildCombined(comb); attachEvents(rows, evs);
       const pl = (plan && plan.length) ? buildPlan(plan, p) : null;
-      slot.rows = rows; slot.plan = pl; slot.ngPlan = buildNgPlan(ngp,p); slot.sig = sig;
+      slot.live = {rows, plan:pl, ngPlan:buildNgPlan(ngp,p)}; slot.sig = sig;
     }
+    const archNew = (slot._mergedArch||null)!==(slot.arch||null);
+    if (changed || archNew) mergeArchive(p);
     slot.error = ''; slot.planNote = planNote; slot.at = new Date(); slot.changed = changed;
     slot.source = src.type==='script' ? 'Apps Script' : src.type==='api' ? 'Google Sheets' : 'ลิงก์ CSV';
-    if (changed) syncFilters(p);
+    if (changed || archNew) syncFilters(p);
     return true;
   }catch(e){ slot.error = String(e.message||e); return false; }   // ถ้าพลาด คงข้อมูลเดิมไว้ แล้วลองใหม่รอบหน้า
 }
@@ -1327,7 +1429,7 @@ async function loadFile(p, file){
       const pa = sheetAoa(wb,'Input plan'); slot.plan = pa ? buildPlan(pa,p) : null;
       const na = sheetAoa(wb,'Plan NG'); slot.ngPlan = na ? buildNgPlan(na,p) : null;
     }
-    slot.source='ไฟล์ '+file.name; slot.error=''; slot.at=new Date(); slot.sig=''; slot.planNote='';
+    slot.live=null; slot.source='ไฟล์ '+file.name; slot.error=''; slot.at=new Date(); slot.sig=''; slot.planNote='';
     initFilters(p);
     return true;
   }catch(e){ slot.error=String(e.message||e); return false; }
@@ -1625,6 +1727,7 @@ function renderFilters(){
     ${dateFld('to','ถึง',f.to)}
     <div class="presets" role="group" aria-label="ช่วงเวลาลัด">
       <button class="btn" data-pre="month">เดือนล่าสุด</button><button class="btn" data-pre="7">7 วันล่าสุด</button><button class="btn" data-pre="all">ทั้งหมด</button></div>
+    <div class="fld">มุมมองกราฟ<div class="presets" role="group" aria-label="มุมมองกราฟ"><button class="btn${S.gran!=='month'?' primary':''}" data-gran="day" aria-pressed="${S.gran!=='month'}">รายวัน</button><button class="btn${S.gran==='month'?' primary':''}" data-gran="month" aria-pressed="${S.gran==='month'}">รายเดือน</button></div></div>
     <label class="fld">กลางวัน/กลางคืน<select id="f-dn">${opt(dns,f.dn,'ทั้งหมด')}</select></label>
     <div class="fld">Process
       <details class="msel" id="f-proc-d" ${S.procOpen?'open':''}>
@@ -1646,6 +1749,7 @@ function renderFilters(){
     </div>
   </div>`;
   const upd=()=>render();
+  box.querySelectorAll('[data-gran]').forEach(b=>b.onclick=()=>{ S.gran=b.dataset.gran; render(); });
   const clamp=v=>v<f.min?f.min:(v>f.max?f.max:v);
   const setFrom=iso=>{ f.from=clamp(iso||f.from); if(f.from>f.to) f.to=f.from; upd(); };
   const setTo=iso=>{ f.to=clamp(iso||f.to); if(f.to<f.from) f.from=f.to; upd(); };
@@ -1704,7 +1808,7 @@ function pageOverview(){
      ${kpiHTML('Quality', pct(a.Q), gQ.t, gQ.c, statusOf(a.Q,T.q))}
    </div>
    <div class="grid g1">
-     ${card('daily','OEE รายวัน','',380)}
+     ${card('daily',S.gran==='month'?'OEE รายเดือน':'OEE รายวัน','',380)}
    </div>
    <div class="grid g2" style="margin-top:14px">
      ${card('mix','เวลาสูญเสียแยกตามหมวด','นาที',300)}
@@ -1721,16 +1825,16 @@ function pageOverview(){
   mk('bridge',{type:'bar',data:{labels:steps.map(s=>s[0].split(' ')),datasets:[{data:steps.map(s=>s[1]),backgroundColor:steps.map(s=>cv(s[3])),borderRadius:4,borderSkipped:false,barPercentage:.62}]},options:Object.assign(bo,{plugins:Object.assign(bo.plugins,{barLabels:{on:true,text:i=>i===0?'100%':i===4?v3.toFixed(1)+'%':(steps[i][2]).toFixed(1)}})}),plugins:[labelPlugin]},
     {first:'ขั้น',labels:steps.map(s=>s[0]),series:[{name:'ค่า (จุด %)',values:steps.map(s=>s[2]),fmt:v=>v.toFixed(2)}]});
   // daily
-  const dates=dateRange(f.from,f.to); const byD=groupBy(filteredRows({ignoreX:'date'}),r=>r.date); const ag=dates.map(d=>byD.has(d)?agg(byD.get(d)):null);
+  const dates=dateRange(f.from,f.to); const byD=groupBy(filteredRows({ignoreX:'date'}),r=>r.date); const bk=buckets(dates), dLbl=bk.map(b=>b.label); const ag=bk.map(b=>{ const rs=bRows(byD,b); return rs.length?agg(rs):null; });
   const p1=v=>v==null?null:+(v*100).toFixed(2);
-  const dopt=baseOpts({fmt:v=>v+'%',min:0,max:110}); dopt.plugins.target={value:T.oee}; dopt.scales.y.ticks.callback=v=>v<=100?v+'%':''; dopt.scales.x.ticks.callback=function(v){return fmtD(dates[v]);}; oeeLegendFix(dopt);
-  mk('daily',{type:'bar',data:{labels:dates.map(d=>fmtD(d)),datasets:[
+  const dopt=baseOpts({fmt:v=>v+'%',min:0,max:110}); dopt.plugins.target={value:T.oee}; dopt.scales.y.ticks.callback=v=>v<=100?v+'%':''; dopt.scales.x.ticks.callback=function(v){return dLbl[v];}; oeeLegendFix(dopt);
+  mk('daily',{type:'bar',data:{labels:dLbl,datasets:[
     {type:'bar',label:'OEE',data:ag.map(x=>p1(x&&x.oee)),backgroundColor:oeeBarColors(ag.map(x=>p1(x&&x.oee)),T.oee),borderRadius:4,borderSkipped:false,barPercentage:.6,order:2},
     {type:'line',label:'Availability',data:ag.map(x=>p1(x&&x.A)),borderColor:cv('--s3'),backgroundColor:cv('--s3'),pointRadius:3,pointBorderColor:cv('--surface'),pointBorderWidth:1.5,borderWidth:2,tension:0,order:1},
     {type:'line',label:'Performance',data:ag.map(x=>p1(x&&x.P)),borderColor:cv('--s2'),backgroundColor:cv('--s2'),pointRadius:3,pointBorderColor:cv('--surface'),pointBorderWidth:1.5,borderWidth:2,tension:0,order:1},
     {type:'line',label:'Quality',data:ag.map(x=>p1(x&&x.Q)),borderColor:cv('--s4'),backgroundColor:cv('--s4'),pointRadius:3,pointBorderColor:cv('--surface'),pointBorderWidth:1.5,borderWidth:2,tension:0,order:1}]},
     options:dopt,plugins:[targetPlugin]},
-    {first:'วันที่',labels:dates.map(d=>fmtD(d)),series:['OEE','A','P','Q'].map((n,i)=>({name:n==='A'?'Availability':n==='P'?'Performance':n==='Q'?'Quality':'OEE',values:ag.map(x=>p1(x&&[x.oee,x.A,x.P,x.Q][i])),fmt:v=>v.toFixed(2)+'%'}))});
+    {first:S.gran==='month'?'เดือน':'วันที่',labels:dLbl,series:['OEE','A','P','Q'].map((n,i)=>({name:n==='A'?'Availability':n==='P'?'Performance':n==='Q'?'Quality':'OEE',values:ag.map(x=>p1(x&&[x.oee,x.A,x.P,x.Q][i])),fmt:v=>v.toFixed(2)+'%'}))});
   // actual vs plan per day
   const planByD=new Map(); if (D().plan && !noPlanCmp) for (const p of D().plan.rows){ if(p.date<f.from||p.date>f.to) continue; if((f.procs||[]).length&&!p.procs.some(q=>f.procs.includes(q))) continue; if(!partPass(p.part)) continue; if(!xfPlanPass(p,'date')) continue; planByD.set(p.date,(planByD.get(p.date)||0)+p.qty); }
   const actD=dates.map(d=>byD.has(d)?agg(byD.get(d)).total:0); const plD=dates.map(d=>planByD.get(d)||0);
@@ -1742,7 +1846,7 @@ function pageOverview(){
   const lopt=baseOpts({horiz:true,fmt:v=>nf(v),legend:false});
   mk('mix',{type:'bar',data:{labels:cats.map(c=>c.k+' '+c.name.split(' ').slice(1).join(' ')),datasets:[{data:sums,backgroundColor:cats.map(c=>cv(c.col)),borderRadius:4,borderSkipped:false,barPercentage:.65}]},options:Object.assign(lopt,{plugins:Object.assign(lopt.plugins,{barLabels:{on:true,text:i=>nf(sums[i])}})}),plugins:[labelPlugin]},
     {first:'หมวด',labels:cats.map(c=>c.name),series:[{name:'นาที',values:sums}]});
-  xfBind('daily','date',dates); xfBind('avp','date',dates); xfBind('mix','cat',cats.map(c=>c.k));
+  if (S.gran!=='month') xfBind('daily','date',dates); xfBind('avp','date',dates); xfBind('mix','cat',cats.map(c=>c.k));
 }
 
 function procStats(o){
@@ -1753,7 +1857,7 @@ function pageOEE(){
   const T=S.targets; let st=procStats({ignoreX:'proc'}).filter(x=>!isScreen(x.proc)&&(x.run>0||x.total>0));
   const order=[...st].sort((a,b)=>(a.oee??9)-(b.oee??9)); const labels=order.map(x=>x.proc);
   const h=Math.max(260,order.length*26+56);
-  $('#view').innerHTML = titleHTML('OEE รายเครื่อง') + `${card('o_daily','OEE รายวัน','',360)}<div style="height:14px"></div><div class="grid g2">
+  $('#view').innerHTML = titleHTML('OEE รายเครื่อง') + `${card('o_daily',S.gran==='month'?'OEE รายเดือน':'OEE รายวัน','',360)}<div style="height:14px"></div><div class="grid g2">
      ${card('o_oee','OEE %','',h)}${card('o_a','Availability %','',h)}
      ${card('o_p','Performance %','',h)}${card('o_q','Quality %','',h)}
    </div>
@@ -1763,15 +1867,15 @@ function pageOEE(){
    <section class="card"><div class="head"><div><h3>ตารางรายเครื่อง</h3></div></div><div class="scroll" id="proctbl"></div></section>`;
   bindCards();
   /* กราฟเชิงซ้อนด้านบนสุด: แท่ง = OEE รายวัน · เส้น = Availability / Performance / Quality (ตามตัวกรองเครื่อง/กะ ที่เลือก) */
-  { const f=F(); const dates=dateRange(f.from,f.to); const byD=groupBy(filteredRows({ignoreX:'date'}),r=>r.date); const ag=dates.map(d=>byD.has(d)?agg(byD.get(d)):null);
+  { const f=F(); const dates=dateRange(f.from,f.to); const byD=groupBy(filteredRows({ignoreX:'date'}),r=>r.date); const bk=buckets(dates), dLbl=bk.map(b=>b.label); const ag=bk.map(b=>{ const rs=bRows(byD,b); return rs.length?agg(rs):null; });
     const p1=v=>v==null?null:+(v*100).toFixed(2);
-    const dopt=baseOpts({fmt:v=>v+'%',min:0,max:110}); dopt.plugins.target={value:T.oee}; dopt.scales.y.ticks.callback=v=>v<=100?v+'%':''; dopt.scales.x.ticks.callback=function(v){return fmtD(dates[v]);}; oeeLegendFix(dopt);
+    const dopt=baseOpts({fmt:v=>v+'%',min:0,max:110}); dopt.plugins.target={value:T.oee}; dopt.scales.y.ticks.callback=v=>v<=100?v+'%':''; dopt.scales.x.ticks.callback=function(v){return dLbl[v];}; oeeLegendFix(dopt);
     const ln=(label,key,col)=>({type:'line',label,data:ag.map(x=>p1(x&&x[key])),borderColor:cv(col),backgroundColor:cv(col),pointRadius:3,pointBorderColor:cv('--surface'),pointBorderWidth:1.5,borderWidth:2,tension:0,order:1});
-    mk('o_daily',{type:'bar',data:{labels:dates.map(d=>fmtD(d)),datasets:[
+    mk('o_daily',{type:'bar',data:{labels:dLbl,datasets:[
       {type:'bar',label:'OEE',data:ag.map(x=>p1(x&&x.oee)),backgroundColor:oeeBarColors(ag.map(x=>p1(x&&x.oee)),T.oee),borderRadius:4,borderSkipped:false,barPercentage:.6,order:2},
       ln('Availability','A','--s3'), ln('Performance','P','--s2'), ln('Quality','Q','--s4')]},options:dopt,plugins:[targetPlugin]},
-      {first:'วันที่',labels:dates.map(d=>fmtD(d)),series:[['OEE','oee'],['Availability','A'],['Performance','P'],['Quality','Q']].map(([n,k])=>({name:n,values:ag.map(x=>p1(x&&x[k])),fmt:v=>v.toFixed(2)+'%'}))});
-    xfBind('o_daily','date',dates); }
+      {first:S.gran==='month'?'เดือน':'วันที่',labels:dLbl,series:[['OEE','oee'],['Availability','A'],['Performance','P'],['Quality','Q']].map(([n,k])=>({name:n,values:ag.map(x=>p1(x&&x[k])),fmt:v=>v.toFixed(2)+'%'}))});
+    if (S.gran!=='month') xfBind('o_daily','date',dates); }
   const mkBar=(id,key,color,target,fmin)=>{
     const vals=order.map(x=>x[key]==null?null:+(x[key]*100).toFixed(2));
     const o=baseOpts({horiz:true,fmt:v=>v+'%',legend:false,min:fmin}); o.plugins.target={value:target}; o.scales.x.max=Math.max(105, ...vals.filter(v=>v!=null))+0; o.scales.x.max=Math.ceil(Math.max(target+4,...vals.filter(v=>v!=null))/5)*5+5;
@@ -1931,7 +2035,7 @@ function pageNG(){
   $('#view').innerHTML=titleHTML('งานเสีย (NG)')+`<div class="chips"><label class="chip"><input type="checkbox" id="ngInd" ${S.ngInduction?'checked':''}> ไม่นับ NG ของ Induction</label></div>
    <div class="grid g3 kpis">${kpiHTML('NG (ชิ้น)',nf(a.ng),`จากยอดผลิต ${nf(a.total)} ชิ้น`)}${kpiHTML('% NG',pct(a.ngp,2),'')}${kpiHTML(trl('สถานะเป้าหมาย NG (สะสม)'),ngSt.val,ngSt.gap,'',ngSt.st)}</div>
    <div class="grid g1" style="margin-bottom:14px">${card('n_cum','NG สะสม: เป้า vs จริง',(hasNgP?'เป้า NG = ชีต Plan NG · ':'เป้า NG = แผนผลิต × '+nfT+'% · ')+'สะสมตั้งแต่ต้นช่วง รวม NG ของทุก Process (รวม Screening)',380,cumNote)}</div>
-   <div class="grid g1" style="margin-bottom:14px">${card('n_day','NG รายวัน','ชิ้น',340)}</div>
+   <div class="grid g1" style="margin-bottom:14px">${card('n_day',S.gran==='month'?'NG รายเดือน':'NG รายวัน','ชิ้น',340)}</div>
    <div class="grid g2" style="margin-bottom:14px">${card('n_part','NG ตาม Part No.',trl('คลิกเพื่อกรองข้ามกราฟ'),hBar)}${card('n_proc','% NG รายเครื่อง',trl('คลิกเพื่อกรองข้ามกราฟ'),hBar)}</div>
    <div class="grid g1" style="margin-top:14px">${card('n_type','ประเภท NG ที่พบมากที่สุด','ชิ้น',Math.max(340,tt.length*30+60))}</div>`;
   bindCards(); $('#ngInd').onchange=e=>{S.ngInduction=e.target.checked;render();};
@@ -1945,8 +2049,8 @@ function pageNG(){
   mk('n_cum',{type:'line',data:{labels:cDates.map(x=>fmtD(x)),datasets:[lineDs(trl('เป้า NG (สะสม)'),cumT,cOrg,2),lineDs(trl('NG จริง (สะสม)'),cumA,cRed,1)].filter(d=>planOK||d.borderColor===cRed)},options:co},
     {first:'วันที่',labels:cDates.map(x=>fmtD(x)),series:cSeries});
   xfBind('n_cum','date',cDates);
-  const nd=dates.map(d=>(byD.get(d)||[]).reduce((s,r)=>s+r.ng,0));
-  mk('n_day',{type:'bar',data:{labels:dates.map(d=>fmtD(d)),datasets:[{label:'NG',data:nd,backgroundColor:cv('--s2'),borderRadius:4,borderSkipped:false,barPercentage:.7}]},options:baseOpts({fmt:v=>nf(v),legend:false})},{first:'วันที่',labels:dates.map(d=>fmtD(d)),series:[{name:'NG',values:nd}]});
+  const nbk=buckets(dates), nLbl=nbk.map(b=>b.label); const nd=nbk.map(b=>bRows(byD,b).reduce((s,r)=>s+r.ng,0));
+  mk('n_day',{type:'bar',data:{labels:nLbl,datasets:[{label:'NG',data:nd,backgroundColor:cv('--s2'),borderRadius:4,borderSkipped:false,barPercentage:.7}]},options:baseOpts({fmt:v=>nf(v),legend:false})},{first:S.gran==='month'?'เดือน':'วันที่',labels:nLbl,series:[{name:'NG',values:nd}]});
   const po=baseOpts({horiz:true,fmt:v=>v+'%',legend:false}); po.plugins.barLabels={on:true,text:i=>(gp[i].ngp*100).toFixed(2)+'%'};
   mk('n_proc',{type:'bar',data:{labels:gp.map(x=>x.p),datasets:[{data:gp.map(x=>+(x.ngp*100).toFixed(3)),backgroundColor:cv('--s2'),borderRadius:4,borderSkipped:false,barPercentage:.7}]},options:po,plugins:[labelPlugin]},{first:'Process',labels:gp.map(x=>x.p),series:[{name:'% NG',values:gp.map(x=>x.ngp*100),fmt:v=>v.toFixed(2)+'%'},{name:'NG (ชิ้น)',values:gp.map(x=>x.ng)}]});
   const to=baseOpts({horiz:true,fmt:v=>nf(v),legend:false}); to.plugins.barLabels={on:true,text:i=>nf(tt[i][1])};
@@ -1960,7 +2064,7 @@ function pageNG(){
   mk('n_part',{type:'bar',data:{labels:pm.map(x=>x.lbl),datasets:[{data:pm.map(x=>x.ng),backgroundColor:cv('--s2'),borderRadius:4,borderSkipped:false,barPercentage:.7}]},options:pto,plugins:[labelPlugin]},
     {first:'Part No',labels:pm.map(x=>x.lbl),series:[{name:'NG (ชิ้น)',values:pm.map(x=>x.ng)},{name:'% NG',values:pm.map(x=>x.ngp==null?null:x.ngp*100),fmt:v=>v.toFixed(2)+'%'},{name:trl('ยอดผลิต')+' (ชิ้น)',values:pm.map(x=>x.total)}]});
   xfBind('n_part','part',pm.map(x=>x.k));
-  xfBind('n_day','date',dates); xfBind('n_proc','proc',gp.map(x=>x.p));
+  if (S.gran!=='month') xfBind('n_day','date',dates); xfBind('n_proc','proc',gp.map(x=>x.p));
 }
 
 /* คอลัมน์ของเมทริกซ์ แยกตามผลิตภัณฑ์: [regex ของชื่อ Process กลุ่ม, หัวคอลัมน์] (ตรงกติกาแรกก่อนใช้อันนั้น)
@@ -2215,6 +2319,14 @@ function pwaRefresh(){ const c=$('#pwaCard'); if (c){ c.innerHTML=pwaCardHTML();
 window.addEventListener('pwa-change',pwaRefresh);
 if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) window.addEventListener('load',()=>{ navigator.serviceWorker.register('sw.js').catch(()=>{}); });
 
+function archStatusHTML(p){
+  const d=S.data[p]||{}; if (!archSrcId(p)) return '<span class="status">ยังไม่ได้ตั้งค่า Archive</span>';
+  if (d.archError) return `<span class="status bad">ผิดพลาด: ${esc(d.archError)}</span>`;
+  if (!d.arch) return '<span class="status">ยังไม่ได้โหลด Archive (กดปุ่มด้านบน)</span>';
+  const i=d.archInfo; const at=new Date(d.arch.at).toLocaleString('en-GB');
+  if (!i) return `<span class="status ok">Archive โหลดเมื่อ ${at}</span>`;
+  return `<span class="status ok">Archive ${nf(i.n)} รายการ${i.from?' · '+fmtD(i.from,true)+' – '+fmtD(i.to,true):''} · แผน ${nf(i.planRows)} แถว · Plan NG ${nf(i.ngRows)} วัน · โหลดเมื่อ ${at}</span>`+(i.total>i.n?`<br><span class="note">ข้ามข้อมูลซ้ำกับข้อมูลสด ${nf(i.total-i.n)} รายการ</span>`:'');
+}
 function pageData(){
   const T=S.targets;
   const blocks=Object.entries(CONFIG.products).map(([p,v])=>{
@@ -2223,6 +2335,9 @@ function pageData(){
     return `<section class="card"><div class="head"><div><h3>${p} · ${esc(v.name)}</h3><div class="sub">${st}</div></div></div>
       <div class="form-row"><label class="fld" style="flex:1">Google Sheets ของ ${p}<input type="text" data-sid="${p}" value="${esc(rawIdOf(p))}" placeholder="https://docs.google.com/spreadsheets/d/…/edit" style="width:100%" autocomplete="off"></label></div>
       <div class="form-row"><button class="btn primary" data-load="${p}">โหลดตอนนี้</button><label class="btn">เลือกไฟล์ .xlsx / .csv<input type="file" accept=".xlsx,.xlsm,.csv" data-file="${p}" hidden></label></div>
+      ${scriptUrlOf()?`<p class="note" style="margin-top:8px">Archive ของ ${p}: ใช้ Apps Script (ตั้ง Spreadsheet ID ของ Archive ใน ARCHIVE_IDS ของไฟล์ DashboardAPI.gs)</p>`:`<div class="form-row" style="margin-top:8px"><label class="fld" style="flex:1">Google Sheets Archive (ข้อมูลย้อนหลัง) ของ ${p}<input type="text" data-aid="${p}" value="${esc((S.api.arch&&S.api.arch[p])||'')}" placeholder="https://docs.google.com/spreadsheets/d/…/edit (ว่างไว้ = ไม่ใช้ Archive)" style="width:100%" autocomplete="off"></label></div>`}
+      <div class="form-row"><button class="btn" data-arch="${p}">โหลด / รีเฟรช Archive</button><button class="btn" data-archclr="${p}">ล้าง Archive ที่เก็บไว้</button></div>
+      <div class="sub" style="margin-top:4px">${archStatusHTML(p)}</div>
       <details style="margin-top:8px" ${u.combinedUrl&&!sheetIdOf(p)?'open':''}><summary class="note">ลิงก์ CSV (ทางเลือก)</summary>
         <div class="form-row"><label class="fld" style="flex:1">ลิงก์ CSV ของชีต Combined<input type="url" data-u="${p}:combinedUrl" value="${esc(u.combinedUrl)}" placeholder="https://docs.google.com/spreadsheets/d/e/…/pub?gid=…&single=true&output=csv" style="width:100%"></label></div>
         <div class="form-row"><label class="fld" style="flex:1">ลิงก์ CSV ของชีต Input plan<input type="url" data-u="${p}:planUrl" value="${esc(u.planUrl)}" placeholder="https://docs.google.com/spreadsheets/d/e/…/pub?gid=…&single=true&output=csv" style="width:100%"></label></div></details></section>`;
@@ -2243,6 +2358,10 @@ function pageData(){
   $$('[data-surl]').forEach(i=>i.onchange=()=>{S.api.scriptUrl=i.value.trim(); store.set(KEY_API,S.api);});
   $$('[data-stoken]').forEach(i=>i.onchange=()=>{S.api.token=i.value.trim(); store.set(KEY_API,S.api);});
   $$('[data-key]').forEach(i=>i.onchange=()=>{S.api.key=i.value.trim(); store.set(KEY_API,S.api);});
+  $$('[data-aid]').forEach(i=>i.onchange=()=>{S.api.arch=S.api.arch||{}; S.api.arch[i.dataset.aid]=i.value.trim(); store.set(KEY_API,S.api);});
+  $$('[data-arch]').forEach(b=>b.onclick=async()=>{ const p=b.dataset.arch; b.textContent='กำลังโหลด…'; b.disabled=true;
+    try{ await loadProduct(p); await fetchArchive(p); }catch(e){ const sl=S.data[p]=S.data[p]||{rows:[],plan:null}; sl.archError=String(e.message||e); } render(); });
+  $$('[data-archclr]').forEach(b=>b.onclick=async()=>{ await clearArchive(b.dataset.archclr); render(); });
   $$('[data-sid]').forEach(i=>i.onchange=()=>{S.api.ids=S.api.ids||{}; S.api.ids[i.dataset.sid]=i.value.trim(); store.set(KEY_API,S.api);});
   const ca=$('#connectAll'); if (ca) ca.onclick=async()=>{ ca.textContent='กำลังโหลด…'; await Promise.all(Object.keys(CONFIG.products).map(p=>loadProduct(p))); render(); };
   $$('[data-load]').forEach(b=>b.onclick=async()=>{const p=b.dataset.load; b.textContent='กำลังโหลด…'; await loadProduct(p); render();});
