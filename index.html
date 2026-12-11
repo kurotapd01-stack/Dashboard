@@ -1519,6 +1519,13 @@ const kpiHTML=(lbl,val,gap,cls='',st='',kc='')=>`<div class="card kpi${kc?' dept
 function statusOf(v,target){ if(v==null||!isFinite(v)) return ''; const x=Math.round(v*10000)/100; return x<target?'st-red':(x>100?'st-yellow':'st-green'); }
 /* สี % ผลิตได้ตามแผน: ≤95 แดง · มากกว่า 95 ถึงน้อยกว่า 105 เขียว (96–104) · ≥105 เหลือง */
 function planStatusOf(ratio){ if(ratio==null||!isFinite(ratio)) return ''; const x=Math.round(ratio*10000)/100; return x<=95?'st-red':(x>=105?'st-yellow':'st-green'); }
+/* แท่ง OEE รายวัน: ต่ำกว่าเป้า OEE (ค่าเริ่มต้น 85.00%) = แดง · ถึงเป้าขึ้นไป = น้ำเงินเหมือนเดิม · ช่องไม่มีข้อมูลคงสีน้ำเงิน */
+const oeeBarColors = (vals,target) => vals.map(v => (v!=null && isFinite(v) && Math.round(v*100)/100 < target) ? cv('--neg') : cv('--s1'));
+/* legend ของ OEE ให้เป็นสีน้ำเงินเสมอ (ไม่ตามสีแท่งแรก ซึ่งอาจเป็นสีแดง) */
+function oeeLegendFix(opt){
+  const lg=opt.plugins.legend; lg.labels=lg.labels||{};
+  lg.labels.generateLabels=ch=>Chart.defaults.plugins.legend.labels.generateLabels(ch).map(it=>{ if (it.text==='OEE'){ it.fillStyle=cv('--s1'); it.strokeStyle=cv('--s1'); } return it; });
+}
 function gapOf(v,target){ if (v==null) return {t:'–',c:''}; const d=(v*100-target); return {t:`${d>=0?'▲ +':'▼ '}${d.toFixed(2)} จุด จากเป้า ${target}%`, c:d>=0?'up':'down'}; }
 
 /* ---------------------------------------------------------------- shell: rail + filters */
@@ -1716,9 +1723,9 @@ function pageOverview(){
   // daily
   const dates=dateRange(f.from,f.to); const byD=groupBy(filteredRows({ignoreX:'date'}),r=>r.date); const ag=dates.map(d=>byD.has(d)?agg(byD.get(d)):null);
   const p1=v=>v==null?null:+(v*100).toFixed(2);
-  const dopt=baseOpts({fmt:v=>v+'%',min:0,max:110}); dopt.plugins.target={value:T.oee}; dopt.scales.y.ticks.callback=v=>v<=100?v+'%':''; dopt.scales.x.ticks.callback=function(v){return fmtD(dates[v]);};
+  const dopt=baseOpts({fmt:v=>v+'%',min:0,max:110}); dopt.plugins.target={value:T.oee}; dopt.scales.y.ticks.callback=v=>v<=100?v+'%':''; dopt.scales.x.ticks.callback=function(v){return fmtD(dates[v]);}; oeeLegendFix(dopt);
   mk('daily',{type:'bar',data:{labels:dates.map(d=>fmtD(d)),datasets:[
-    {type:'bar',label:'OEE',data:ag.map(x=>p1(x&&x.oee)),backgroundColor:cv('--s1'),borderRadius:4,borderSkipped:false,barPercentage:.6,order:2},
+    {type:'bar',label:'OEE',data:ag.map(x=>p1(x&&x.oee)),backgroundColor:oeeBarColors(ag.map(x=>p1(x&&x.oee)),T.oee),borderRadius:4,borderSkipped:false,barPercentage:.6,order:2},
     {type:'line',label:'Availability',data:ag.map(x=>p1(x&&x.A)),borderColor:cv('--s3'),backgroundColor:cv('--s3'),pointRadius:3,pointBorderColor:cv('--surface'),pointBorderWidth:1.5,borderWidth:2,tension:0,order:1},
     {type:'line',label:'Performance',data:ag.map(x=>p1(x&&x.P)),borderColor:cv('--s2'),backgroundColor:cv('--s2'),pointRadius:3,pointBorderColor:cv('--surface'),pointBorderWidth:1.5,borderWidth:2,tension:0,order:1},
     {type:'line',label:'Quality',data:ag.map(x=>p1(x&&x.Q)),borderColor:cv('--s4'),backgroundColor:cv('--s4'),pointRadius:3,pointBorderColor:cv('--surface'),pointBorderWidth:1.5,borderWidth:2,tension:0,order:1}]},
@@ -1758,10 +1765,10 @@ function pageOEE(){
   /* กราฟเชิงซ้อนด้านบนสุด: แท่ง = OEE รายวัน · เส้น = Availability / Performance / Quality (ตามตัวกรองเครื่อง/กะ ที่เลือก) */
   { const f=F(); const dates=dateRange(f.from,f.to); const byD=groupBy(filteredRows({ignoreX:'date'}),r=>r.date); const ag=dates.map(d=>byD.has(d)?agg(byD.get(d)):null);
     const p1=v=>v==null?null:+(v*100).toFixed(2);
-    const dopt=baseOpts({fmt:v=>v+'%',min:0,max:110}); dopt.plugins.target={value:T.oee}; dopt.scales.y.ticks.callback=v=>v<=100?v+'%':''; dopt.scales.x.ticks.callback=function(v){return fmtD(dates[v]);};
+    const dopt=baseOpts({fmt:v=>v+'%',min:0,max:110}); dopt.plugins.target={value:T.oee}; dopt.scales.y.ticks.callback=v=>v<=100?v+'%':''; dopt.scales.x.ticks.callback=function(v){return fmtD(dates[v]);}; oeeLegendFix(dopt);
     const ln=(label,key,col)=>({type:'line',label,data:ag.map(x=>p1(x&&x[key])),borderColor:cv(col),backgroundColor:cv(col),pointRadius:3,pointBorderColor:cv('--surface'),pointBorderWidth:1.5,borderWidth:2,tension:0,order:1});
     mk('o_daily',{type:'bar',data:{labels:dates.map(d=>fmtD(d)),datasets:[
-      {type:'bar',label:'OEE',data:ag.map(x=>p1(x&&x.oee)),backgroundColor:cv('--s1'),borderRadius:4,borderSkipped:false,barPercentage:.6,order:2},
+      {type:'bar',label:'OEE',data:ag.map(x=>p1(x&&x.oee)),backgroundColor:oeeBarColors(ag.map(x=>p1(x&&x.oee)),T.oee),borderRadius:4,borderSkipped:false,barPercentage:.6,order:2},
       ln('Availability','A','--s3'), ln('Performance','P','--s2'), ln('Quality','Q','--s4')]},options:dopt,plugins:[targetPlugin]},
       {first:'วันที่',labels:dates.map(d=>fmtD(d)),series:[['OEE','oee'],['Availability','A'],['Performance','P'],['Quality','Q']].map(([n,k])=>({name:n,values:ag.map(x=>p1(x&&x[k])),fmt:v=>v.toFixed(2)+'%'}))});
     xfBind('o_daily','date',dates); }
