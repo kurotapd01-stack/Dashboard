@@ -2081,8 +2081,8 @@ const PLAN_COLS = {
    Plan/Actual ของไลน์นั้นจะถูกนับเฉพาะ Part ที่ระบุ · Part/ไลน์ที่ไม่อยู่ใน SOP ไม่นับในตาราง (แสดงสรุปไว้ใต้ตาราง) */
 const SOP_LINES = [
   [/^lathe auto \(b08-?0?1\)/i,  'Cutting','11140 11120 11040'],
-  [/^lathe auto \(b12-?0?28\)/i, 'Cutting','11320 11040 11070'],
-  [/^lathe auto \(b12-?0?24\)/i, 'Cutting','11090 11070 11320 11051'],
+  [/^lathe auto \(b12-?0?28\)/i, 'Cutting','11320 11040 11070 11120'],
+  [/^lathe auto \(b12-?0?24\)/i, 'Cutting','11090 11070 11320 11051 11120 11040'],
   [/^lathe auto \(b12-?0?13\)/i, 'Cutting','11120 11070 11040'],
   [/^cold forging/i,             'Cold Forging','11140 11320 11110 11051'],
   [/^lathe sop \(set ?1\)/i,     'Lathe 1,2,3','11040 11120'],
