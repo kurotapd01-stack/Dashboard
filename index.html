@@ -1966,7 +1966,7 @@ function pageLoss(){
     const body=!o.has?`<p class="note">ไม่พบคอลัมน์ ${o.col} ในชีต Combined</p>`:!o.top.length?`<p class="note">ไม่มีบันทึกในช่วงที่เลือก</p>`
       :`<div class="nlist" role="list">${o.top.map((g,i)=>`<button type="button" class="nrow${sel.has(g.t)?' on':''}${sel.size&&!sel.has(g.t)?' dim':''}" role="listitem" data-nk="${k}" data-ni="${i}"><span class="nr-txt">${esc(g.t)}</span><span class="nr-m">${[...g.p.entries()].sort((a,b)=>b[1]-a[1]).map(([p,n])=>`<i>${esc(p)} <b>${nf(n)}</b></i>`).join('')}</span><span class="nr-n">${nf(g.n)} ${trl('ครั้ง')}</span>${ltChips(g.e)}</button>`).join('')}</div>`;
     return `<section class="card" id="card-${o.id}"><div class="head"><div><h3>${esc(title)}</h3><div class="sub">${trl('คลิกเพื่อกรองข้ามกราฟ')}</div></div></div>${body}</section>`; };
-  const notes={}; [['issue','l_issue','Machineissue'],['ngNote','l_ngn','NG_Note'],['ltNote','l_ltn','Losstime_Note']].forEach(([k,id,col])=>{
+  const notes={}; [['issue','l_issue','Machineissue'],['ltNote','l_ltn','Losstime_Note']].forEach(([k,id,col])=>{
     const o={id,col,has:!!cols[k],top:[],procs:[]};
     if (o.has){ const m=new Map(), pt=new Map();
       for (const r of filteredRows({ignoreX:k})){ const t=(r[k]||'').trim(); if(!t) continue; let g=m.get(t); if(!g){ g={t,n:0,p:new Map()}; m.set(t,g); } g.n++; if (k==='ltNote'&&r.lt) for (const e of r.lt) (g.e||(g.e=[])).push({...e,date:r.date}); g.p.set(r.proc,(g.p.get(r.proc)||0)+1); pt.set(r.proc,(pt.get(r.proc)||0)+1); }
@@ -1979,7 +1979,6 @@ function pageLoss(){
    <div class="grid g2" style="margin-top:14px">${card('l_proc','Loss รายเครื่อง แยกหมวด','นาที',Math.max(480,nProc*26+60))}${card('l_top','เหตุผลที่ทำให้เสียเวลามากที่สุด','นาที',Math.max(480,nProc*26+60))}</div>
    <div class="grid g1" style="margin-top:14px">${ltCard}</div>
    <div class="grid g1" style="margin-top:14px">${noteList('issue','ปัญหาเครื่องจักร (Machine issue)',notes.issue)}</div>
-   <div class="grid g1" style="margin-top:14px">${noteList('ngNote','บันทึก NG (NG note)',notes.ngNote)}</div>
    <div class="grid g1" style="margin-top:14px">${noteList('ltNote','บันทึกเวลาสูญเสีย (Loss note)',notes.ltNote)}</div>`;
   bindCards();
   $$('[data-lcat]').forEach(b=>b.onclick=()=>{S.lossCat=b.dataset.lcat; render();});
@@ -2059,12 +2058,24 @@ function pageNG(){
   /* NG ตาม Part No. — ignoreX:'part' เพื่อให้ Part อื่นยังแสดง (จาง) เมื่อมีการเลือก Part อยู่ */
   const pm=[...groupBy(ngF({ignoreX:'part'}),r=>partKey(r.part)).entries()].map(([k,x])=>({k,lbl:k||trl('(ไม่ระบุ)'),...agg(x)})).filter(x=>x.total>0||x.ng>0).sort((a,b)=>(b.ng-a.ng)||a.k.localeCompare(b.k,undefined,{numeric:true}));
   const hBar=Math.max(460,Math.max(gp.length,pm.length)*26+60);
+  const noteList=(k,title,o)=>{
+    const sel=S.xf[k];
+    const body=!o.has?`<p class="note">ไม่พบคอลัมน์ ${o.col} ในชีต Combined</p>`:!o.top.length?`<p class="note">ไม่มีบันทึกในช่วงที่เลือก</p>`
+      :`<div class="nlist" role="list">${o.top.map((g,i)=>`<button type="button" class="nrow${sel.has(g.t)?' on':''}${sel.size&&!sel.has(g.t)?' dim':''}" role="listitem" data-nk="${k}" data-ni="${i}"><span class="nr-txt">${esc(g.t)}</span><span class="nr-m">${[...g.p.entries()].sort((a,b)=>b[1]-a[1]).map(([p,n])=>`<i>${esc(p)} <b>${nf(n)}</b></i>`).join('')}</span><span class="nr-n">${nf(g.n)} ${trl('ครั้ง')}</span></button>`).join('')}</div>`;
+    return `<section class="card" id="card-${o.id}"><div class="head"><div><h3>${esc(title)}</h3><div class="sub">${trl('คลิกเพื่อกรองข้ามกราฟ')}</div></div></div>${body}</section>`; };
+  const cols=D().rows.cols||{};
+  const ngNotes=(()=>{ const o={id:'n_note',col:'NG_Note',has:!!cols.ngNote,top:[]};
+    if (o.has){ const m=new Map();
+      for (const r of ngF({ignoreX:'ngNote'})){ const t=(r.ngNote||'').trim(); if(!t) continue; let g=m.get(t); if(!g){ g={t,n:0,p:new Map()}; m.set(t,g); } g.n++; g.p.set(r.proc,(g.p.get(r.proc)||0)+1); }
+      o.top=[...m.values()].sort((x,y)=>y.n-x.n).slice(0,50); }
+    return o; })();
   $('#view').innerHTML=titleHTML('งานเสีย (NG)')+`<div class="chips"><label class="chip"><input type="checkbox" id="ngInd" ${S.ngInduction?'checked':''}> ไม่นับ NG ของ Induction</label></div>
    <div class="grid g3 kpis">${kpiHTML('NG (ชิ้น)',nf(a.ng),`จากยอดผลิต ${nf(a.total)} ชิ้น`)}${kpiHTML('% NG',pct(a.ngp,2),'')}${kpiHTML(trl('สถานะเป้าหมาย NG (สะสม)'),ngSt.val,ngSt.gap,'',ngSt.st)}</div>
    <div class="grid g1" style="margin-bottom:14px">${card('n_cum','NG สะสม: เป้า vs จริง',(hasNgP?'เป้า NG = ชีต Plan NG · ':'เป้า NG = แผนผลิต × '+nfT+'% · ')+'สะสมตั้งแต่ต้นช่วง รวม NG ของทุก Process (รวม Screening)',380,cumNote)}</div>
    <div class="grid g1" style="margin-bottom:14px">${card('n_day',S.gran==='month'?'NG รายเดือน':'NG รายวัน','ชิ้น',340)}</div>
    <div class="grid g2" style="margin-bottom:14px">${card('n_part','NG ตาม Part No.',trl('คลิกเพื่อกรองข้ามกราฟ'),hBar)}${card('n_proc','% NG รายเครื่อง',trl('คลิกเพื่อกรองข้ามกราฟ'),hBar)}</div>
-   <div class="grid g1" style="margin-top:14px">${card('n_type','ประเภท NG ที่พบมากที่สุด','ชิ้น',Math.max(340,tt.length*30+60))}</div>`;
+   <div class="grid g1" style="margin-top:14px">${card('n_type','ประเภท NG ที่พบมากที่สุด','ชิ้น',Math.max(340,tt.length*30+60))}</div>
+   <div class="grid g1" style="margin-top:14px">${noteList('ngNote','บันทึก NG (NG note)',ngNotes)}</div>`;
   bindCards(); $('#ngInd').onchange=e=>{S.ngInduction=e.target.checked;render();};
   const hexA=(c,a)=>{ const m=/^#([0-9a-f]{6})$/i.exec(String(c).trim()); if(!m) return c; const n=parseInt(m[1],16); return 'rgba('+(n>>16)+','+((n>>8)&255)+','+(n&255)+','+a+')'; };
   const areaFill=col=>ctx=>{ const ch=ctx.chart, ca=ch.chartArea; if(!ca) return hexA(col,.15); const g=ch.ctx.createLinearGradient(0,ca.top,0,ca.bottom); g.addColorStop(0,hexA(col,.28)); g.addColorStop(1,hexA(col,0)); return g; };
@@ -2091,6 +2102,7 @@ function pageNG(){
   mk('n_part',{type:'bar',data:{labels:pm.map(x=>x.lbl),datasets:[{data:pm.map(x=>x.ng),backgroundColor:cv('--s2'),borderRadius:4,borderSkipped:false,barPercentage:.7}]},options:pto,plugins:[labelPlugin]},
     {first:'Part No',labels:pm.map(x=>x.lbl),series:[{name:'NG (ชิ้น)',values:pm.map(x=>x.ng)},{name:'% NG',values:pm.map(x=>x.ngp==null?null:x.ngp*100),fmt:v=>v.toFixed(2)+'%'},{name:trl('ยอดผลิต')+' (ชิ้น)',values:pm.map(x=>x.total)}]});
   xfBind('n_part','part',pm.map(x=>x.k));
+  $$('.nrow').forEach(b=>b.onclick=()=>toggleXF(b.dataset.nk,ngNotes.top[+b.dataset.ni].t));
   if (S.gran!=='month') xfBind('n_day','date',dates); xfBind('n_proc','proc',gp.map(x=>x.p));
 }
 
