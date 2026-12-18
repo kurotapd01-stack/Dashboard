@@ -522,6 +522,9 @@ const CONFIG = {
   refreshSec: 3600,           // ดึงข้อมูลผลิตภัณฑ์ที่เปิดอยู่ทุกกี่วินาที (3600 = ทุก 1 ชั่วโมง, 0 = ปิด) · ปุ่ม "รีเฟรชตอนนี้" ยังกดดึงเองได้ตลอด
   bgRefreshSec: 3600,         // ดึงข้อมูลผลิตภัณฑ์อื่นที่ไม่ได้เปิดอยู่ทุกกี่วินาที (0 = ปิด)
   sheetNames: { combined: 'Combined', plan: 'Input plan', ngPlan: 'Plan NG', events: 'Events' },
+  archiveAuto: true,          // โหลดข้อมูลย้อนหลัง (Archive) เบื้องหลังอัตโนมัติหลังข้อมูลปัจจุบันขึ้นแล้ว (false = ต้องกดปุ่มเองในหน้าตั้งค่า)
+  archiveMaxAgeHours: 24,     // Archive ที่เก็บไว้ในเครื่องเก่ากว่ากี่ชั่วโมงถึงจะดึงใหม่ (ข้อมูลเก่าไม่ค่อยเปลี่ยน จึงไม่ต้องดึงทุกครั้ง)
+  archiveDelayMs: 1500,       // หน่วงก่อนเริ่มโหลด Archive หลังข้อมูลปัจจุบันขึ้นแล้ว (มิลลิวินาที) ให้หน้าจอแสดงผลเสร็จก่อน
   archiveTabs: { combined: 'Combined', plan: 'Input plan', ngPlan: 'Plan NG' },   // ชื่อแท็บในไฟล์ Archive (ข้อมูลย้อนหลังที่ก็อปไปวางเอง) · หัวคอลัมน์ต้องเหมือนไฟล์หลักทุกตัว   // ชื่อแท็บในแต่ละไฟล์ Sheets
   targets: { oee: 85, a: 90, p: 95, q: 99, ng: 1 },
   products: {
@@ -1272,6 +1275,9 @@ const archKey = p => 'arch.'+APP+'.'+p;
 const archIdOf = p => extractSheetId((S.api.arch&&S.api.arch[p])||'');
 const archSrcId = p => scriptUrlOf() ? 'script' : archIdOf(p);   // ใช้ Apps Script ถ้าตั้งไว้ (Archive ID อยู่ใน DashboardAPI.gs) · ไม่งั้นอ่านผ่าน Sheets API
 const minDate = rows => { let m='9999'; for (const r of rows) if (r.date<m) m=r.date; return m; };
+/* แปลง Archive ครั้งเดียวต่อชุดข้อมูล (จำไว้ใน WeakMap) — ไม่ต้องแปลงข้อมูลย้อนหลัง 2 ปีซ้ำทุกครั้งที่ข้อมูลสดเปลี่ยน */
+const ARCH_PARSED = new WeakMap();
+function archParsed(a){ let c=ARCH_PARSED.get(a); if (!c){ c={}; ARCH_PARSED.set(a,c); } if (!c.ar) c.ar=buildCombined(a.comb); return c; }
 /* รวมข้อมูลสด (slot.live) + Archive (slot.arch) → slot.rows / plan / ngPlan */
 function mergeArchive(p){
   const slot=S.data[p]; if (!slot||!slot.live) return;
@@ -1279,17 +1285,17 @@ function mergeArchive(p){
   const a=slot.arch;
   if (a && a.comb){
     try{
-      const ar=buildCombined(a.comb); const cut=minDate(L.rows); const ids=new Set(L.rows.map(r=>r.id));
+      const pc=archParsed(a); const ar=pc.ar; const cut=minDate(L.rows); const ids=new Set(L.rows.map(r=>r.id));
       const add=ar.filter(r=>r.date<cut && !ids.has(r.id));
       rows=add.concat(L.rows); rows.skipped=L.rows.skipped;
       rows.cols=Object.assign({},ar.cols||{}); for (const k of Object.keys(L.rows.cols||{})) rows.cols[k]=!!(rows.cols[k]||L.rows.cols[k]);
       let pAdd=0, nAdd=0;
       if (a.plan && a.plan.length){
-        const ap=buildPlan(a.plan,p); const pc=L.plan?minDate(L.plan.rows):'9999'; const add2=ap.rows.filter(r=>r.date<pc); pAdd=add2.length;
+        const ap=pc.ap||(pc.ap=buildPlan(a.plan,p)); const pc=L.plan?minDate(L.plan.rows):'9999'; const add2=ap.rows.filter(r=>r.date<pc); pAdd=add2.length;
         plan = L.plan ? Object.assign({},L.plan,{rows:add2.concat(L.plan.rows)}) : Object.assign({},ap,{rows:add2});
       }
       if (a.ngp && a.ngp.length){
-        const an=buildNgPlan(a.ngp,p);
+        const an=(pc.an!==undefined)?pc.an:(pc.an=buildNgPlan(a.ngp,p));
         if (an){ const nc=L.ngPlan?minDate(L.ngPlan.rows):'9999'; const add3=an.rows.filter(r=>r.date<nc); nAdd=add3.length;
           ngPlan = L.ngPlan ? Object.assign({},L.ngPlan,{rows:add3.concat(L.ngPlan.rows)}) : Object.assign({},an,{rows:add3}); }
       }
@@ -1323,6 +1329,25 @@ async function fetchArchive(p){
   slot.arch=a; await IDB.set(archKey(p),a);
   mergeArchive(p); syncFilters(p);
   return true;
+}
+/* โหลด Archive เบื้องหลังอัตโนมัติ: ทำหลังข้อมูลปัจจุบันขึ้นจอแล้วเท่านั้น · ถ้ามีข้อมูลที่เก็บไว้ในเครื่องและยังไม่เก่าเกิน archiveMaxAgeHours จะไม่ดึงใหม่
+   ถ้าดึงไม่สำเร็จ จะคงข้อมูลเดิมไว้ แล้วลองใหม่อีกครั้งหลังผ่านไป 10 นาที */
+function autoArchive(p){
+  if (!CONFIG.archiveAuto) return;
+  const slot=S.data[p]; if (!slot||!slot.live) return;
+  if (slot._archBusy || slot._archNone || !archSrcId(p)) return;
+  const maxAge=Math.max(0,CONFIG.archiveMaxAgeHours||0)*3600*1000;
+  if (slot.arch && slot.arch.at && Date.now()-slot.arch.at<maxAge) return;
+  if (slot._archFailAt && Date.now()-slot._archFailAt<600000) return;
+  slot._archBusy=true; slot.archLoading=true; updateLive();
+  setTimeout(async ()=>{
+    try{ await fetchArchive(p); slot._archFailAt=0; slot.archError=''; }
+    catch(e){ const m=String(e.message||e);
+      if (/ไม่รู้จักผลิตภัณฑ์ \(Archive\)|ยังไม่ได้ใส่ Spreadsheet ID ของ Archive/.test(m)) slot._archNone=true;   // ผลิตภัณฑ์นี้ไม่มีไฟล์ Archive (เช่น Master Cylinder) → ไม่ถือเป็นข้อผิดพลาด และไม่ลองใหม่
+      else { slot._archFailAt=Date.now(); slot.archError=m; } }
+    slot._archBusy=false; slot.archLoading=false; updateLive();
+    if (p===S.product) tryRender();
+  }, Math.max(0,CONFIG.archiveDelayMs||0));
 }
 async function clearArchive(p){ const slot=S.data[p]; if (slot){ slot.arch=null; await IDB.del(archKey(p)); mergeArchive(p); syncFilters(p); } }
 const LIVE = {syncing:false, dirty:false, t1:null, t2:null};
@@ -1365,6 +1390,7 @@ async function _loadProduct(p, slot){
     slot.error = ''; slot.planNote = planNote; slot.at = new Date(); slot.changed = changed;
     slot.source = src.type==='script' ? 'Apps Script' : src.type==='api' ? 'Google Sheets' : 'ลิงก์ CSV';
     if (changed || archNew) syncFilters(p);
+    autoArchive(p);
     return true;
   }catch(e){ slot.error = String(e.message||e); return false; }   // ถ้าพลาด คงข้อมูลเดิมไว้ แล้วลองใหม่รอบหน้า
 }
@@ -1374,6 +1400,7 @@ const hms = d => d.toTimeString().slice(0,8);
 function liveHTML(){
   const p=S.product, d=D(), src=sourceOf(p); const has=!!(d&&d.rows&&d.rows.length);
   if (LIVE.syncing) return '<span class="dot sync"></span><span>กำลังซิงก์…</span>';
+  if (d&&d.archLoading) return '<span class="dot sync"></span><span>กำลังโหลดข้อมูลย้อนหลัง…<br>(ใช้งานต่อได้ตามปกติ)</span>';
   if (!src) return has ? `<span class="dot"></span><span>ข้อมูลจากไฟล์${d.at?' · '+hms(d.at):''}<br>ไม่ได้ต่อสด</span>` : '<span class="dot"></span><span>ยังไม่ได้เชื่อมต่อ</span>';
   if (d&&d.error) return `<span class="dot bad"></span><span>เชื่อมต่อไม่ได้ ใช้ข้อมูลเดิม${d.at?'<br>(ล่าสุด '+hms(d.at)+')':''}</span>`;
   if (d&&d.at) return `<span class="dot ok"></span><span>${src.type!=='csv'?'เชื่อมต่อแล้ว':'ลิงก์ CSV'}<br>อัปเดต ${hms(d.at)}</span>`;
