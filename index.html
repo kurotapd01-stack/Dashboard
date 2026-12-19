@@ -472,6 +472,16 @@ body.rpt-open{overflow:hidden}
   .rpt-page{width:auto;margin:0;padding:0;box-shadow:none;-webkit-print-color-adjust:exact;print-color-adjust:exact}
   .rpt-note{border-style:solid}
 }
+/* ---- cross-filter: element ที่กดกรองได้ (ตาราง / เมทริกซ์ / การ์ด KPI) ---- */
+.xfc{cursor:pointer}
+.xfc:focus-visible{outline:2px solid var(--s1);outline-offset:-2px}
+tr.xfc:hover>td,tr.xfc:hover>th,td.xfc:hover,th.xfc:hover{background-image:linear-gradient(color-mix(in srgb,var(--s1) 10%,transparent),color-mix(in srgb,var(--s1) 10%,transparent))}
+.card.kpi.xfc:hover{border-color:var(--s1)}
+.xf-on{outline:2px solid var(--s1);outline-offset:-2px}
+tr.xf-on{outline:0;box-shadow:inset 3px 0 0 var(--s1)}
+tr.xf-on>td{background-image:linear-gradient(color-mix(in srgb,var(--s1) 14%,transparent),color-mix(in srgb,var(--s1) 14%,transparent))}
+.xf-dim{opacity:.4}
+.plm .c1.xf-dim,.plm .c2.xf-dim,.plm thead th.xf-dim{opacity:1;color:var(--muted)}      /* คอลัมน์ติดซ้าย/หัวตารางติดบน ห้ามโปร่งใส ไม่งั้นเห็นข้อมูลที่เลื่อนอยู่ข้างหลัง */
 </style>
 </head>
 <body>
@@ -1151,7 +1161,7 @@ const S = {
   targets: Object.assign({}, CONFIG.targets, store.get(KEY_TARGETS,{})),
   gran: 'day', lossPlan: false, lossCat: 'all', ngInduction: false, planHideZero: true, procOpen: false, partOpen: false,
   sort: {col:'oee', dir:1},
-  xf: {dates:new Set(), procs:new Set(), parts:new Set(), reasons:new Set(), issue:new Set(), ngNote:new Set(), ltNote:new Set()}     // ตัวกรองข้ามกราฟ (คลิกที่กราฟ) ; หมวด Loss ใช้ S.lossCat
+  xf: {dates:new Set(), procs:new Set(), parts:new Set(), reasons:new Set(), ngTypes:new Set(), issue:new Set(), ngNote:new Set(), ltNote:new Set()}     // ตัวกรองข้ามกราฟ (คลิกที่กราฟ) ; หมวด Loss ใช้ S.lossCat
 };
 const D = () => S.data[S.product];
 const F = () => S.filt[S.product];
@@ -1196,9 +1206,9 @@ function filteredRows(opts={}){
   const ps=f.procs||[];
   return D().rows.filter(r => r.date>=f.from && r.date<=f.to && (opts.ignoreShift || ((!f.shift||r.shift===f.shift)&&(!f.dn||r.dn===f.dn))) && (!ps.length||ps.includes(r.proc)) && partPass(r.part) && xfPass(r,opts.ignoreX));
 }
-function planVsActual(){
+function planVsActual(o={}){
   const f=F(), d=D(); const prod=S.product;
-  const act=filteredRows();
+  const act=filteredRows({ignoreX:o.ignoreX});
   const m=new Map();
   const get=(g,p)=>{ const k=g+'||'+p; if(!m.has(k)) m.set(k,{group:g,part:p,plan:0,actual:0}); return m.get(k); };
   for (const r of act){ get(groupOf(prod,r.proc), normPart(r.part)).actual += r.total; }
@@ -1206,7 +1216,7 @@ function planVsActual(){
     if (p.date<f.from||p.date>f.to) continue;
     if ((f.procs||[]).length && !p.procs.some(q=>f.procs.includes(q))) continue;
     if (!partPass(p.part)) continue;
-    if (!xfPlanPass(p)) continue;
+    if (!xfPlanPass(p,o.ignoreX)) continue;
     get(p.group,p.part).plan += p.qty;
   }
   return [...m.values()];
@@ -1564,45 +1574,82 @@ function card(id,title,sub,h=280,extra=''){
 }
 /* ---- cross-filter: คลิกแท่ง/จุดบนกราฟ → กรองกราฟและตัวเลขอื่น (คลิกซ้ำเพื่อยกเลิก) ---- */
 const NOTE_DIMS=['issue','ngNote','ltNote'];
+/* ignore = ชื่อมิติเดียว หรือ array ของมิติที่ไม่ต้องนำมากรอง (ให้แท่งอื่นของกราฟเจ้าของมิติยังแสดงอยู่) */
+const xfIg=(ignore,d)=>Array.isArray(ignore)?ignore.includes(d):ignore===d;
 function xfPass(r, ignore){
-  const x=S.xf;
-  if (ignore!=='date' && x.dates.size && !x.dates.has(r.date)) return false;
-  if (ignore!=='proc' && x.procs.size && !x.procs.has(r.proc)) return false;
-  if (ignore!=='part' && x.parts.size && !x.parts.has(partKey(r.part))) return false;
-  if (ignore!=='reason' && x.reasons.size && ![...x.reasons].some(k=>(r.reasons[k]||0)>0)) return false;
-  for (const k of NOTE_DIMS) if (ignore!==k && x[k].size && !x[k].has(r[k]||'')) return false;
+  const x=S.xf, ig=d=>xfIg(ignore,d);
+  if (!ig('date') && x.dates.size && !x.dates.has(r.date)) return false;
+  if (!ig('proc') && x.procs.size && !x.procs.has(r.proc)) return false;
+  if (!ig('part') && x.parts.size && !x.parts.has(partKey(r.part))) return false;
+  if (!ig('reason') && x.reasons.size && ![...x.reasons].some(k=>(r.reasons[k]||0)>0)) return false;
+  if (!ig('ngType') && x.ngTypes.size && ![...x.ngTypes].some(k=>((r.ngt&&r.ngt[k])||0)>0)) return false;
+  for (const k of NOTE_DIMS) if (!ig(k) && x[k].size && !x[k].has(r[k]||'')) return false;
   return true;
 }
 function xfPlanPass(p, ignore){
-  const x=S.xf;
-  if (ignore!=='date' && x.dates.size && !x.dates.has(p.date)) return false;
-  if (ignore!=='proc' && x.procs.size && !p.procs.some(q=>x.procs.has(q))) return false;
-  if (ignore!=='part' && x.parts.size && p.part!=null && p.part!=='' && !x.parts.has(partKey(p.part))) return false;   // เป้า NG จากชีต Plan NG ไม่มี Part จึงไม่ถูกกรอง
+  const x=S.xf, ig=d=>xfIg(ignore,d);
+  if (!ig('date') && x.dates.size && !x.dates.has(p.date)) return false;
+  if (!ig('proc') && x.procs.size && !p.procs.some(q=>x.procs.has(q))) return false;
+  if (!ig('part') && x.parts.size && p.part!=null && p.part!=='' && !x.parts.has(partKey(p.part))) return false;   // เป้า NG จากชีต Plan NG ไม่มี Part จึงไม่ถูกกรอง
   return true;
 }
-const xfActive = () => S.xf.dates.size>0 || S.xf.procs.size>0 || S.xf.parts.size>0 || S.xf.reasons.size>0 || NOTE_DIMS.some(k=>S.xf[k].size>0) || S.lossCat!=='all';
-function xfSel(dim,v){ return dim==='date' ? S.xf.dates.has(v) : dim==='proc' ? S.xf.procs.has(v) : dim==='part' ? S.xf.parts.has(v) : dim==='reason' ? S.xf.reasons.has(v) : NOTE_DIMS.includes(dim) ? S.xf[dim].has(v) : S.lossCat===v; }
+const xfActive = () => S.xf.dates.size>0 || S.xf.procs.size>0 || S.xf.parts.size>0 || S.xf.reasons.size>0 || S.xf.ngTypes.size>0 || NOTE_DIMS.some(k=>S.xf[k].size>0) || S.lossCat!=='all';
+/* เซตของแต่ละมิติ: date | proc | part | reason | ngType | issue | ngNote | ltNote  (มิติ 'cat' ใช้ S.lossCat) */
+function xfSet(dim){ const x=S.xf; return dim==='date'?x.dates:dim==='proc'?x.procs:dim==='part'?x.parts:dim==='reason'?x.reasons:dim==='ngType'?x.ngTypes:(NOTE_DIMS.includes(dim)?x[dim]:null); }
+/* v เป็นค่าเดียว หรือ array (เช่น ทุกวันของเดือน / ทุก Process ของคอลัมน์) → เลือกครบทุกค่า = true */
+function xfSel(dim,v){
+  if (dim==='cat') return S.lossCat===v;
+  const s=xfSet(dim); if (!s) return false;
+  return Array.isArray(v) ? (v.length>0 && v.every(k=>s.has(k))) : s.has(v);
+}
+const xfAny = dim => dim==='cat' ? S.lossCat!=='all' : !!(xfSet(dim) && xfSet(dim).size);
+/* pairs = [[dim,value|array],...] · ถ้าเลือกครบทุกคู่อยู่แล้ว → ยกเลิก ไม่งั้น → เลือกเพิ่ม (หลายมิติพร้อมกันได้ เช่น คลิกช่องในเมทริกซ์ = Part + Process) */
+function xfApply(pairs){
+  const on=!pairs.every(([d,v])=>xfSel(d,v));
+  for (const [d,v] of pairs){
+    if (d==='cat'){ S.lossCat = on ? v : 'all'; continue; }
+    const s=xfSet(d); if (!s) continue;
+    (Array.isArray(v)?v:[v]).forEach(k=>on?s.add(k):s.delete(k));
+  }
+}
+function xfClearAll(){ Object.keys(S.xf).forEach(k=>S.xf[k].clear()); S.lossCat='all'; }
+function xfRedraw(){ const y=window.scrollY; render(); window.scrollTo(0,y); }
+/* สถานะการแสดงผลของ element ที่กดกรองได้: ตรงกับที่เลือก = xf-on · มีการเลือกในมิตินี้แต่ไม่ตรง = xf-dim */
+function xfCls(pairs){
+  const act=pairs.filter(([d])=>xfAny(d)); if (!act.length) return '';
+  const hit=act.every(([d,v])=>Array.isArray(v)?v.some(k=>xfSet(d)&&xfSet(d).has(k)):xfSel(d,v));
+  return hit?' xf-on':' xf-dim';
+}
+const xfAttr = pairs => `data-xf="${esc(JSON.stringify(pairs))}"`;
+/* attribute ชุดสำเร็จรูปสำหรับ <td>/<th>/<tr> ที่กดกรองได้ */
+const xfTd = (pairs,base='') => ` class="${((base?base+' ':'')+'xfc'+xfCls(pairs)).trim()}" ${xfAttr(pairs)} tabindex="0"`;
+function toggleXF(dim,v){
+  setTimeout(()=>{ xfApply([[dim,v]]); xfRedraw(); },0);       // รอให้ Chart.js จัดการคลิกเสร็จก่อนค่อยวาดใหม่
+}
+/* กด element ใดๆ ที่มี data-xf (ตาราง / เมทริกซ์ / การ์ด KPI) → กรองข้ามกราฟเหมือนคลิกที่กราฟ */
+document.addEventListener('click',e=>{
+  const el=e.target.closest&&e.target.closest('[data-xf]'); if (!el) return;
+  let pr; try{ pr=JSON.parse(el.getAttribute('data-xf')); }catch(_){ return; }
+  if (Array.isArray(pr)&&pr.length){ xfApply(pr); xfRedraw(); }
+});
+document.addEventListener('keydown',e=>{
+  if ((e.key==='Enter'||e.key===' ') && e.target.matches && e.target.matches('[data-xf]')){ e.preventDefault(); e.target.click(); }
+});
 function dimHex(c){
   const m=/^#([0-9a-f]{6})$/i.exec(String(c||'').trim()); if (!m) return c;
   const n=parseInt(m[1],16); return 'rgba('+(n>>16)+','+((n>>8)&255)+','+(n&255)+',.28)';
 }
-function toggleXF(dim,v){
-  setTimeout(()=>{                                  // รอให้ Chart.js จัดการคลิกเสร็จก่อนค่อยวาดใหม่
-    const x=S.xf;
-    if (dim==='cat') S.lossCat = S.lossCat===v ? 'all' : v;
-    else { const set=dim==='date'?x.dates:dim==='reason'?x.reasons:dim==='part'?x.parts:NOTE_DIMS.includes(dim)?x[dim]:x.procs; if (set.has(v)) set.delete(v); else set.add(v); }
-    const y=window.scrollY; render(); window.scrollTo(0,y);
-  },0);
-}
-/* ผูกกราฟกับมิติ: dim = 'date' | 'proc' | 'cat' | 'reason', values[i] = ค่าของแท่งที่ i */
+/* ผูกกราฟกับมิติ: values[i] = ค่าของแท่ง/จุดที่ i (เป็น array ได้ เช่น รายเดือน = ทุกวันของเดือนนั้น) */
 function xfBind(id,dim,values){
+  if (tables[id]){ tables[id].xf={dim,values}; syncTbl(id); }      // แถวใน "ดูเป็นตาราง" กดกรองได้ด้วย
   const el=$('#c-'+id); if (!el || typeof Chart==='undefined' || !Chart.getChart) return;
   const ch=Chart.getChart(el); if (!ch) return;
   ch.options.onClick=(e,els)=>{ if (!els||!els.length) return; const v=values[els[0].index]; if (v!=null) toggleXF(dim,v); };
   ch.options.onHover=(e,els)=>{ const t=e.native&&e.native.target; if (t) t.style.cursor=(els&&els.length)?'pointer':'default'; };
-  if (values.some(v=>xfSel(dim,v))){                 // จางแท่งที่ไม่ได้เลือก
+  if (values.some(v=>xfSel(dim,v))){                 // จางแท่งที่ไม่ได้เลือก · เส้น: ขยายจุดที่เลือก
     ch.data.datasets.forEach(ds=>{
-      if (ds.type==='line') return; const base=ds.backgroundColor;
+      if ((ds.type||ch.config.type)==='line'){ const b=ds.pointRadius==null?3:ds.pointRadius; ds.pointRadius=values.map(v=>xfSel(dim,v)?7:(Array.isArray(b)?3:b)); return; }
+      const base=ds.backgroundColor;
       ds.backgroundColor=values.map((v,i)=>{ const c=Array.isArray(base)?base[i]:base; return xfSel(dim,v)?c:dimHex(c); });
     });
   }
@@ -1617,33 +1664,42 @@ function renderXF(){
   if (x.procs.size){ const ps=[...x.procs]; chips.push(['proc','Process ',ps.length<=2?ps.join(', '):ps.length+' รายการ']); }
   if (x.parts.size){ const ps=[...x.parts].map(k=>k||'(ไม่ระบุ)'); chips.push(['part','Part No ',ps.length<=3?ps.join(', '):ps.length+' รายการ']); }
   if (x.reasons.size){ const rs=[...x.reasons].map(k=>k.split('|').slice(1).join('|')); chips.push(['reason','เหตุผล ',rs.length<=1?rs[0]:rs.length+' รายการ']); }
+  if (x.ngTypes.size){ const v=[...x.ngTypes]; chips.push(['ngType','ประเภท NG ',v.length<=1?v[0]:v.length+' รายการ']); }
   [['issue','Machine issue '],['ngNote','NG note '],['ltNote','Loss note ']].forEach(([k,l])=>{ if (x[k].size){ const v=[...x[k]]; chips.push([k,l,v.length<=1?v[0]:v.length+' รายการ']); } });
   if (S.lossCat!=='all') chips.push(['cat','หมวด Loss ',S.lossCat]);
   box.innerHTML = chips.length
     ? `<div class="xf"><span class="xf-l">กรองจากกราฟ</span>${chips.map(([k,l,t])=>`<button class="chip" data-xfclear="${k}" title="คลิกเพื่อยกเลิก">${l}<b>${esc(t)}</b> ✕</button>`).join('')}<button class="btn sm" id="xfAll">ล้างทั้งหมด</button></div>`
     : '';
-  const redraw=()=>{ const y=window.scrollY; render(); window.scrollTo(0,y); };
-  $$('[data-xfclear]').forEach(b=>b.onclick=()=>{ const k=b.dataset.xfclear; if (k==='date') x.dates.clear(); else if (k==='proc') x.procs.clear(); else if (k==='part') x.parts.clear(); else if (k==='reason') x.reasons.clear(); else if (NOTE_DIMS.includes(k)) x[k].clear(); else S.lossCat='all'; redraw(); });
-  const all=$('#xfAll'); if (all) all.onclick=()=>{ x.dates.clear(); x.procs.clear(); x.parts.clear(); x.reasons.clear(); NOTE_DIMS.forEach(k=>x[k].clear()); S.lossCat='all'; redraw(); };
+  $$('[data-xfclear]').forEach(b=>b.onclick=()=>{ const k=b.dataset.xfclear; if (k==='cat') S.lossCat='all'; else { const s=xfSet(k); if (s) s.clear(); } xfRedraw(); });
+  const all=$('#xfAll'); if (all) all.onclick=()=>{ xfClearAll(); xfRedraw(); };
 }
 
 function mk(id,cfg,tbl){
   const el=$('#c-'+id); if(!el) return;
-  charts.push(new Chart(el.getContext('2d'),cfg)); tables[id]=tbl;
+  charts.push(new Chart(el.getContext('2d'),cfg)); tables[id]=tbl; syncTbl(id);
+}
+const TBLON=new Set();      // การ์ดที่ผู้ใช้เปิด "ดูเป็นตาราง" ค้างไว้ (ไม่เด้งกลับเป็นกราฟทุกครั้งที่กรอง)
+function syncTbl(id){
+  if (!TBLON.has(id)) return;
+  const c=$('#card-'+id), t=$('#t-'+id), b=c&&$('[data-tbl="'+id+'"]',c); if (!c||!t||!tables[id]) return;
+  c.classList.add('showtbl'); if (b){ b.setAttribute('aria-pressed',true); b.textContent='ดูเป็นกราฟ'; }
+  t.innerHTML=tableHTML(tables[id]);
 }
 function tableHTML(t){
   const head=`<tr><th>${esc(t.first||'')}</th>${t.series.map(s=>`<th>${esc(s.name)}</th>`).join('')}</tr>`;
-  const body=t.labels.map((l,i)=>`<tr><td>${esc(l)}</td>${t.series.map(s=>`<td class="num">${s.values[i]==null?'–':esc((s.fmt||nf)(s.values[i]))}</td>`).join('')}</tr>`).join('');
+  const body=t.labels.map((l,i)=>{ const v=t.xf&&t.xf.values[i]; const pr=(v!=null)?[[t.xf.dim,v]]:null;
+    return `<tr${pr?xfTd(pr):''}><td>${esc(l)}</td>${t.series.map(s=>`<td class="num">${s.values[i]==null?'–':esc((s.fmt||nf)(s.values[i]))}</td>`).join('')}</tr>`; }).join('');
   return `<table><thead>${head}</thead><tbody>${body}</tbody></table>`;
 }
 function bindCards(){
   $$('[data-tbl]').forEach(b=>b.addEventListener('click',()=>{
     const id=b.dataset.tbl, c=$('#card-'+id); const on=!c.classList.contains('showtbl');
     c.classList.toggle('showtbl',on); b.setAttribute('aria-pressed',on); b.textContent=on?'ดูเป็นกราฟ':'ดูเป็นตาราง';
+    if (on) TBLON.add(id); else TBLON.delete(id);
     if (on && tables[id]) $('#t-'+id).innerHTML=tableHTML(tables[id]);
   }));
 }
-const kpiHTML=(lbl,val,gap,cls='',st='',kc='')=>`<div class="card kpi${kc?' dept':''}"${kc?` style="--kc:var(${kc})"`:''}><div class="lbl">${lbl}</div><div class="val ${st}">${val}</div><div class="gap ${st||cls}">${gap}</div></div>`;
+const kpiHTML=(lbl,val,gap,cls='',st='',kc='',xf=null)=>`<div class="card kpi${kc?' dept':''}${xf?' xfc'+xfCls(xf):''}"${kc?` style="--kc:var(${kc})"`:''}${xf?` ${xfAttr(xf)} tabindex="0" role="button"`:''}><div class="lbl">${lbl}</div><div class="val ${st}">${val}</div><div class="gap ${st||cls}">${gap}</div></div>`;
 /* สีสถานะ scoreboard: ต่ำกว่าเป้า = แดง, เป้า–100% = เขียว, มากกว่า 100% = เหลือง (เป้า OEE 85 / A 90 / P 95 / Q 99 ตั้งได้ในหน้า "ข้อมูลและเป้าหมาย") */
 function statusOf(v,target){ if(v==null||!isFinite(v)) return ''; const x=Math.round(v*10000)/100; return x<target?'st-red':(x>100?'st-yellow':'st-green'); }
 /* สี % ผลิตได้ตามแผน: ≤95 แดง · มากกว่า 95 ถึงน้อยกว่า 105 เขียว (96–104) · ≥105 เหลือง */
@@ -1714,7 +1770,7 @@ function selectProduct(p){
   if (!CONFIG.products[p]) return;
   const changed = p!==S.product;
   S.product=p; store.set(PRODKEY,S.product);
-  if (changed){ S.xf.dates.clear(); S.xf.procs.clear(); S.xf.parts.clear(); S.xf.reasons.clear(); NOTE_DIMS.forEach(k=>S.xf[k].clear()); S.lossCat='all'; }
+  if (changed){ xfClearAll(); }
   render(); if (changed) liveTick(false);
 }
 function renderProdBar(){
@@ -1873,7 +1929,7 @@ function pageOverview(){
   const lopt=baseOpts({horiz:true,fmt:v=>nf(v),legend:false});
   mk('mix',{type:'bar',data:{labels:cats.map(c=>c.k+' '+c.name.split(' ').slice(1).join(' ')),datasets:[{data:sums,backgroundColor:cats.map(c=>cv(c.col)),borderRadius:4,borderSkipped:false,barPercentage:.65}]},options:Object.assign(lopt,{plugins:Object.assign(lopt.plugins,{barLabels:{on:true,text:i=>nf(sums[i])}})}),plugins:[labelPlugin]},
     {first:'หมวด',labels:cats.map(c=>c.name),series:[{name:'นาที',values:sums}]});
-  if (S.gran!=='month') xfBind('daily','date',dates); xfBind('avp','date',dates); xfBind('mix','cat',cats.map(c=>c.k));
+  xfBind('daily','date',S.gran==='month'?bk.map(b=>b.dates):dates); xfBind('avp','date',dates); xfBind('mix','cat',cats.map(c=>c.k));
 }
 
 function procStats(o){
@@ -1891,7 +1947,7 @@ function pageOEE(){
    <div style="height:14px"></div>
    ${card('o_pph','Pcs/Hr ต่อ Process','',h)}
    <div style="height:14px"></div>
-   <section class="card"><div class="head"><div><h3>ตารางรายเครื่อง</h3></div></div><div class="scroll" id="proctbl"></div></section>`;
+   <section class="card"><div class="head"><div><h3>ตารางรายเครื่อง</h3><div class="sub">คลิกแถวเพื่อกรองข้ามกราฟ</div></div></div><div class="scroll" id="proctbl"></div></section>`;
   bindCards();
   /* กราฟเชิงซ้อนด้านบนสุด: แท่ง = OEE รายวัน · เส้น = Availability / Performance / Quality (ตามตัวกรองเครื่อง/กะ ที่เลือก) */
   { const f=F(); const dates=dateRange(f.from,f.to); const byD=groupBy(filteredRows({ignoreX:'date'}),r=>r.date); const bk=buckets(dates), dLbl=bk.map(b=>b.label); const ag=bk.map(b=>{ const rs=bRows(byD,b); return rs.length?agg(rs):null; });
@@ -1902,7 +1958,7 @@ function pageOEE(){
       {type:'bar',label:'OEE',data:ag.map(x=>p1(x&&x.oee)),backgroundColor:oeeBarColors(ag.map(x=>p1(x&&x.oee)),T.oee),borderRadius:4,borderSkipped:false,barPercentage:.6,order:2},
       ln('Availability','A','--s3'), ln('Performance','P','--s2'), ln('Quality','Q','--s4')]},options:dopt,plugins:[targetPlugin]},
       {first:S.gran==='month'?'เดือน':'วันที่',labels:dLbl,series:[['OEE','oee'],['Availability','A'],['Performance','P'],['Quality','Q']].map(([n,k])=>({name:n,values:ag.map(x=>p1(x&&x[k])),fmt:v=>v.toFixed(2)+'%'}))});
-    if (S.gran!=='month') xfBind('o_daily','date',dates); }
+    xfBind('o_daily','date',S.gran==='month'?bk.map(b=>b.dates):dates); }
   const mkBar=(id,key,color,target,fmin)=>{
     const vals=order.map(x=>x[key]==null?null:+(x[key]*100).toFixed(2));
     const o=baseOpts({horiz:true,fmt:v=>v+'%',legend:false,min:fmin}); o.plugins.target={value:target}; o.scales.x.max=Math.max(105, ...vals.filter(v=>v!=null))+0; o.scales.x.max=Math.ceil(Math.max(target+4,...vals.filter(v=>v!=null))/5)*5+5;
@@ -1919,7 +1975,7 @@ function pageOEE(){
   // sortable table
   const cols=[['proc','Process'],['planned','เวลาแผน (นาที)'],['run','เดินเครื่อง (นาที)'],['A','Avail.'],['P','Perf.'],['Q','Qual.'],['oee','OEE'],['total','ผลิต (ชิ้น)'],['ng','NG'],['pph','Pcs/Hr']];
   const draw=()=>{
-    const {col,dir}=S.sort; const rows=(S.xf.procs.size?st.filter(x=>S.xf.procs.has(x.proc)):[...st]).sort((a,b)=>{const x=a[col],y=b[col]; if(typeof x==='string'||typeof y==='string') return String(x).localeCompare(String(y))*dir; return ((x??-1)-(y??-1))*dir;});
+    const {col,dir}=S.sort; const rows=[...st].sort((a,b)=>{const x=a[col],y=b[col]; if(typeof x==='string'||typeof y==='string') return String(x).localeCompare(String(y))*dir; return ((x??-1)-(y??-1))*dir;});
     const cell=(k,x)=>{ if(['A','P','Q'].includes(k)) return pct(x[k],1); if(k==='oee'){ if(x.oee==null) return '–'; const up=x.oee*100>=T.oee; return `<span class="${up?'up':'down'}">${up?'▲':'▼'} ${pct(x.oee,1)}</span>`;} if(k==='pph') return nf(x.pph,1); if(k==='proc') return esc(x.proc); return nf(x[k]); };
     /* แถวรวม/เฉลี่ย: เวลา/ชิ้น/NG = ผลรวม · A,P,Q,OEE,Pcs/Hr = ค่าเฉลี่ยตรงๆ ของตัวเลขในแต่ละแถวที่แสดง */
     const foot=rows=>{
@@ -1929,7 +1985,7 @@ function pageOEE(){
       const t={planned:sum('planned'),run:sum('run'),total:sum('total'),ng:sum('ng'),A:avg('A'),P:avg('P'),Q:avg('Q'),oee:avg('oee'),pph:avg('pph')};
       return `<tfoot><tr>${cols.map(([k])=>`<td class="num">${k==='proc'?'รวม / เฉลี่ย':cell(k,t)}</td>`).join('')}</tr></tfoot>`;
     };
-    $('#proctbl').innerHTML=`<table><thead><tr>${cols.map(([k,t])=>`<th><button data-sort="${k}">${t}${S.sort.col===k?(S.sort.dir>0?' ↑':' ↓'):''}</button></th>`).join('')}</tr></thead><tbody>${rows.map(x=>`<tr>${cols.map(([k])=>`<td class="num">${cell(k,x)}</td>`).join('')}</tr>`).join('')}</tbody>${foot(rows)}</table>`;
+    $('#proctbl').innerHTML=`<table><thead><tr>${cols.map(([k,t])=>`<th><button data-sort="${k}">${t}${S.sort.col===k?(S.sort.dir>0?' ↑':' ↓'):''}</button></th>`).join('')}</tr></thead><tbody>${rows.map(x=>`<tr${xfTd([['proc',x.proc]])}>${cols.map(([k])=>`<td class="num">${cell(k,x)}</td>`).join('')}</tr>`).join('')}</tbody>${foot(S.xf.procs.size?rows.filter(x=>S.xf.procs.has(x.proc)):rows)}</table>`;
     $$('[data-sort]').forEach(b=>b.onclick=()=>{const k=b.dataset.sort; S.sort = S.sort.col===k? {col:k,dir:-S.sort.dir}:{col:k,dir:k==='proc'?1:-1}; draw();});
   };
   draw();
@@ -1955,18 +2011,18 @@ function pageLoss(){
     if (S.xf.reasons.size && !S.xf.reasons.has(e.cat+'|'+e.reason)) continue;
     ltAll.push({...e,date:r.date,proc:r.proc,shift:r.shift,note:r.ltNote||''}); }
   ltAll.sort((a,b)=>a.date<b.date?1:a.date>b.date?-1:b.s-a.s);
-  const ltCard=(()=>{ const sub=ltAll.length>100?`แสดง 100 จาก ${nf(ltAll.length)} รายการ (ล่าสุดก่อน)`:'เรียงจากล่าสุด';
+  const ltCard=(()=>{ const xt=(d,v,base='')=>v?xfTd([[d,v]],base):(base?` class="${base}"`:''); const sub=ltAll.length>100?`แสดง 100 จาก ${nf(ltAll.length)} รายการ (ล่าสุดก่อน)`:'เรียงจากล่าสุด';
     const body=!cols.ltDet?`<p class="note">ไม่พบข้อมูลเวลาที่เกิด Loss (ต้องมีแท็บ Events ในชีต และ DashboardAPI.gs เวอร์ชันใหม่ที่ส่งแท็บ Events)</p>`
       :!ltAll.length?`<p class="note">ไม่มีบันทึกเวลาที่เกิด Loss ในช่วงที่เลือก</p>`
       :`<div class="ltwrap"><table class="lttbl"><thead><tr><th>วันที่</th><th>เวลาที่เกิด</th><th class="num">นาที</th><th>หมวด</th><th>เหตุผล</th><th>Process</th><th>หมายเหตุ</th></tr></thead><tbody>${ltAll.slice(0,100).map(e=>{ const c=CATS.find(x=>x.k===e.cat);
-        return `<tr><td>${esc(fmtD(e.date))}${e.shift?' <small>'+esc(e.shift)+'</small>':''}</td><td class="tm">${ltSpan(e)}</td><td class="num">${nf(e.m)}</td><td>${c?`<span class="dot" style="background:var(${c.col})"></span>`:''}${esc(e.cat||'–')}</td><td class="wr">${esc(e.reason||'–')}</td><td>${esc(e.proc)}</td><td class="wr">${esc(e.note)}</td></tr>`; }).join('')}</tbody></table></div>`;
-    return `<section class="card" id="card-l_time"><div class="head"><div><h3>เวลาที่เกิด Loss (Loss timeline)</h3><div class="sub">${trl(sub)}</div></div></div>${body}</section>`; })();
+        return `<tr><td${xt('date',e.date)}>${esc(fmtD(e.date))}${e.shift?' <small>'+esc(e.shift)+'</small>':''}</td><td class="tm">${ltSpan(e)}</td><td class="num">${nf(e.m)}</td><td${xt('cat',e.cat)}>${c?`<span class="dot" style="background:var(${c.col})"></span>`:''}${esc(e.cat||'–')}</td><td${xt('reason',(e.cat&&e.reason)?e.cat+'|'+e.reason:'','wr')}>${esc(e.reason||'–')}</td><td${xt('proc',e.proc)}>${esc(e.proc)}</td><td${xt('ltNote',e.note,'wr')}>${esc(e.note)}</td></tr>`; }).join('')}</tbody></table></div>`;
+    return `<section class="card" id="card-l_time"><div class="head"><div><h3>เวลาที่เกิด Loss (Loss timeline)</h3><div class="sub">${trl(sub)} · ${trl('คลิกวันที่ / หมวด / เหตุผล / Process / หมายเหตุ เพื่อกรองข้ามกราฟ')}</div></div></div>${body}</section>`; })();
   const noteList=(k,title,o)=>{
     const sel=S.xf[k];
     const body=!o.has?`<p class="note">ไม่พบคอลัมน์ ${o.col} ในชีต Combined</p>`:!o.top.length?`<p class="note">ไม่มีบันทึกในช่วงที่เลือก</p>`
       :`<div class="nlist" role="list">${o.top.map((g,i)=>`<button type="button" class="nrow${sel.has(g.t)?' on':''}${sel.size&&!sel.has(g.t)?' dim':''}" role="listitem" data-nk="${k}" data-ni="${i}"><span class="nr-txt">${esc(g.t)}</span><span class="nr-m">${[...g.p.entries()].sort((a,b)=>b[1]-a[1]).map(([p,n])=>`<i>${esc(p)} <b>${nf(n)}</b></i>`).join('')}</span><span class="nr-n">${nf(g.n)} ${trl('ครั้ง')}</span>${ltChips(g.e)}</button>`).join('')}</div>`;
     return `<section class="card" id="card-${o.id}"><div class="head"><div><h3>${esc(title)}</h3><div class="sub">${trl('คลิกเพื่อกรองข้ามกราฟ')}</div></div></div>${body}</section>`; };
-  const notes={}; [['issue','l_issue','Machineissue'],['ltNote','l_ltn','Losstime_Note']].forEach(([k,id,col])=>{
+  const notes={}; [['issue','l_issue','Machineissue'],['ngNote','l_ngn','NG_Note'],['ltNote','l_ltn','Losstime_Note']].forEach(([k,id,col])=>{
     const o={id,col,has:!!cols[k],top:[],procs:[]};
     if (o.has){ const m=new Map(), pt=new Map();
       for (const r of filteredRows({ignoreX:k})){ const t=(r[k]||'').trim(); if(!t) continue; let g=m.get(t); if(!g){ g={t,n:0,p:new Map()}; m.set(t,g); } g.n++; if (k==='ltNote'&&r.lt) for (const e of r.lt) (g.e||(g.e=[])).push({...e,date:r.date}); g.p.set(r.proc,(g.p.get(r.proc)||0)+1); pt.set(r.proc,(pt.get(r.proc)||0)+1); }
@@ -1974,11 +2030,12 @@ function pageLoss(){
     }
     notes[k]=o; });
   $('#view').innerHTML=titleHTML('เวลาสูญเสีย (Loss)')+catChips+`
-   <div class="grid g4 kpis">${cats.map((c,i)=>kpiHTML(c.k,nf(tot[i])+' <small style="font-size:13px;font-weight:400">นาที</small>',all?pct(tot[i]/all,1)+' ของทั้งหมด':'–','','',c.col)).join('')}</div>
+   <div class="grid g4 kpis">${cats.map((c,i)=>kpiHTML(c.k,nf(tot[i])+' <small style="font-size:13px;font-weight:400">นาที</small>',all?pct(tot[i]/all,1)+' ของทั้งหมด':'–','','',c.col,[['cat',c.k]])).join('')}</div>
    <div class="grid g1">${card('l_day','Loss รายวัน แยกหมวด','นาที',380)}</div>
    <div class="grid g2" style="margin-top:14px">${card('l_proc','Loss รายเครื่อง แยกหมวด','นาที',Math.max(480,nProc*26+60))}${card('l_top','เหตุผลที่ทำให้เสียเวลามากที่สุด','นาที',Math.max(480,nProc*26+60))}</div>
    <div class="grid g1" style="margin-top:14px">${ltCard}</div>
    <div class="grid g1" style="margin-top:14px">${noteList('issue','ปัญหาเครื่องจักร (Machine issue)',notes.issue)}</div>
+   <div class="grid g1" style="margin-top:14px">${noteList('ngNote','บันทึก NG (NG note)',notes.ngNote)}</div>
    <div class="grid g1" style="margin-top:14px">${noteList('ltNote','บันทึกเวลาสูญเสีย (Loss note)',notes.ltNote)}</div>`;
   bindCards();
   $$('[data-lcat]').forEach(b=>b.onclick=()=>{S.lossCat=b.dataset.lcat; render();});
@@ -2008,7 +2065,7 @@ function pageLoss(){
 function pageNG(){
   const f=F(); let rs=filteredRows(); if (S.ngInduction) rs=rs.filter(r=>r.proc!=='Induction');
   const a=agg(rs); const dates=dateRange(f.from,f.to); const ngF=o=>{ const x=filteredRows(o); return S.ngInduction? x.filter(r=>r.proc!=='Induction') : x; }; const byD=groupBy(ngF({ignoreX:'date'}),r=>r.date);
-  const types=new Map(); for (const r of rs) for (const [k,v] of Object.entries(r.ngt)) types.set(k,(types.get(k)||0)+v);
+  const types=new Map(); for (const r of ngF({ignoreX:'ngType'})) for (const [k,v] of Object.entries(r.ngt||{})) types.set(k,(types.get(k)||0)+v);   // ignoreX:'ngType' → ประเภทอื่นยังแสดง (จาง) เมื่อมีการเลือกประเภทอยู่
   const tt=[...types.entries()].sort((a,b)=>b[1]-a[1]).slice(0,12);
   /* ---- NG สะสม: เป้า vs จริง ----
      จริง = NG ทุก Process (รวม Screening/SC) สะสมรายวัน · เป้า = แผนผลิตรายวัน (Input plan) × เป้า NG % สะสมรายวัน
@@ -2058,24 +2115,12 @@ function pageNG(){
   /* NG ตาม Part No. — ignoreX:'part' เพื่อให้ Part อื่นยังแสดง (จาง) เมื่อมีการเลือก Part อยู่ */
   const pm=[...groupBy(ngF({ignoreX:'part'}),r=>partKey(r.part)).entries()].map(([k,x])=>({k,lbl:k||trl('(ไม่ระบุ)'),...agg(x)})).filter(x=>x.total>0||x.ng>0).sort((a,b)=>(b.ng-a.ng)||a.k.localeCompare(b.k,undefined,{numeric:true}));
   const hBar=Math.max(460,Math.max(gp.length,pm.length)*26+60);
-  const noteList=(k,title,o)=>{
-    const sel=S.xf[k];
-    const body=!o.has?`<p class="note">ไม่พบคอลัมน์ ${o.col} ในชีต Combined</p>`:!o.top.length?`<p class="note">ไม่มีบันทึกในช่วงที่เลือก</p>`
-      :`<div class="nlist" role="list">${o.top.map((g,i)=>`<button type="button" class="nrow${sel.has(g.t)?' on':''}${sel.size&&!sel.has(g.t)?' dim':''}" role="listitem" data-nk="${k}" data-ni="${i}"><span class="nr-txt">${esc(g.t)}</span><span class="nr-m">${[...g.p.entries()].sort((a,b)=>b[1]-a[1]).map(([p,n])=>`<i>${esc(p)} <b>${nf(n)}</b></i>`).join('')}</span><span class="nr-n">${nf(g.n)} ${trl('ครั้ง')}</span></button>`).join('')}</div>`;
-    return `<section class="card" id="card-${o.id}"><div class="head"><div><h3>${esc(title)}</h3><div class="sub">${trl('คลิกเพื่อกรองข้ามกราฟ')}</div></div></div>${body}</section>`; };
-  const cols=D().rows.cols||{};
-  const ngNotes=(()=>{ const o={id:'n_note',col:'NG_Note',has:!!cols.ngNote,top:[]};
-    if (o.has){ const m=new Map();
-      for (const r of ngF({ignoreX:'ngNote'})){ const t=(r.ngNote||'').trim(); if(!t) continue; let g=m.get(t); if(!g){ g={t,n:0,p:new Map()}; m.set(t,g); } g.n++; g.p.set(r.proc,(g.p.get(r.proc)||0)+1); }
-      o.top=[...m.values()].sort((x,y)=>y.n-x.n).slice(0,50); }
-    return o; })();
   $('#view').innerHTML=titleHTML('งานเสีย (NG)')+`<div class="chips"><label class="chip"><input type="checkbox" id="ngInd" ${S.ngInduction?'checked':''}> ไม่นับ NG ของ Induction</label></div>
    <div class="grid g3 kpis">${kpiHTML('NG (ชิ้น)',nf(a.ng),`จากยอดผลิต ${nf(a.total)} ชิ้น`)}${kpiHTML('% NG',pct(a.ngp,2),'')}${kpiHTML(trl('สถานะเป้าหมาย NG (สะสม)'),ngSt.val,ngSt.gap,'',ngSt.st)}</div>
    <div class="grid g1" style="margin-bottom:14px">${card('n_cum','NG สะสม: เป้า vs จริง',(hasNgP?'เป้า NG = ชีต Plan NG · ':'เป้า NG = แผนผลิต × '+nfT+'% · ')+'สะสมตั้งแต่ต้นช่วง รวม NG ของทุก Process (รวม Screening)',380,cumNote)}</div>
    <div class="grid g1" style="margin-bottom:14px">${card('n_day',S.gran==='month'?'NG รายเดือน':'NG รายวัน','ชิ้น',340)}</div>
    <div class="grid g2" style="margin-bottom:14px">${card('n_part','NG ตาม Part No.',trl('คลิกเพื่อกรองข้ามกราฟ'),hBar)}${card('n_proc','% NG รายเครื่อง',trl('คลิกเพื่อกรองข้ามกราฟ'),hBar)}</div>
-   <div class="grid g1" style="margin-top:14px">${card('n_type','ประเภท NG ที่พบมากที่สุด','ชิ้น',Math.max(340,tt.length*30+60))}</div>
-   <div class="grid g1" style="margin-top:14px">${noteList('ngNote','บันทึก NG (NG note)',ngNotes)}</div>`;
+   <div class="grid g1" style="margin-top:14px">${card('n_type','ประเภท NG ที่พบมากที่สุด','ชิ้น · '+trl('คลิกเพื่อกรองข้ามกราฟ'),Math.max(340,tt.length*30+60))}</div>`;
   bindCards(); $('#ngInd').onchange=e=>{S.ngInduction=e.target.checked;render();};
   const hexA=(c,a)=>{ const m=/^#([0-9a-f]{6})$/i.exec(String(c).trim()); if(!m) return c; const n=parseInt(m[1],16); return 'rgba('+(n>>16)+','+((n>>8)&255)+','+(n&255)+','+a+')'; };
   const areaFill=col=>ctx=>{ const ch=ctx.chart, ca=ch.chartArea; if(!ca) return hexA(col,.15); const g=ch.ctx.createLinearGradient(0,ca.top,0,ca.bottom); g.addColorStop(0,hexA(col,.28)); g.addColorStop(1,hexA(col,0)); return g; };
@@ -2102,8 +2147,7 @@ function pageNG(){
   mk('n_part',{type:'bar',data:{labels:pm.map(x=>x.lbl),datasets:[{data:pm.map(x=>x.ng),backgroundColor:cv('--s2'),borderRadius:4,borderSkipped:false,barPercentage:.7}]},options:pto,plugins:[labelPlugin]},
     {first:'Part No',labels:pm.map(x=>x.lbl),series:[{name:'NG (ชิ้น)',values:pm.map(x=>x.ng)},{name:'% NG',values:pm.map(x=>x.ngp==null?null:x.ngp*100),fmt:v=>v.toFixed(2)+'%'},{name:trl('ยอดผลิต')+' (ชิ้น)',values:pm.map(x=>x.total)}]});
   xfBind('n_part','part',pm.map(x=>x.k));
-  $$('.nrow').forEach(b=>b.onclick=()=>toggleXF(b.dataset.nk,ngNotes.top[+b.dataset.ni].t));
-  if (S.gran!=='month') xfBind('n_day','date',dates); xfBind('n_proc','proc',gp.map(x=>x.p));
+  xfBind('n_day','date',S.gran==='month'?nbk.map(b=>b.dates):dates); xfBind('n_proc','proc',gp.map(x=>x.p)); xfBind('n_type','ngType',tt.map(x=>x[0]));
 }
 
 /* คอลัมน์ของเมทริกซ์ แยกตามผลิตภัณฑ์: [regex ของชื่อ Process กลุ่ม, หัวคอลัมน์] (ตรงกติกาแรกก่อนใช้อันนั้น)
@@ -2181,7 +2225,7 @@ function upRows(){
 }
 function upGroup(rows){
   const m=new Map();
-  for (const r of rows){ const k=r.group+'||'+r.part; if(!m.has(k)) m.set(k,{group:r.group,part:r.part,qty:0,by:{}}); const o=m.get(k); o.qty+=r.qty; o.by[r.date]=(o.by[r.date]||0)+r.qty; }
+  for (const r of rows){ const k=r.group+'||'+r.part; if(!m.has(k)) m.set(k,{group:r.group,part:r.part,qty:0,by:{},procs:new Set()}); const o=m.get(k); (r.procs||[]).forEach(q=>o.procs.add(q)); o.qty+=r.qty; o.by[r.date]=(o.by[r.date]||0)+r.qty; }
   return [...m.values()].sort((a,b)=>a.group.localeCompare(b.group,'en',{numeric:true})||a.part.localeCompare(b.part,'en',{numeric:true}));
 }
 function planUpcoming(){
@@ -2205,9 +2249,10 @@ function planUpcoming(){
   const mtotal=dsum.reduce((a,b)=>a+b,0);
   const before=days.reduce((s,x,i)=>x<today?s+dsum[i]:s,0);
   const cls=x=>(x===today?' today':'')+(x===day?' sel':'')+(x<today?' past':'')+([0,6].includes(upWd(x))?' wk':'');
-  const dayRows=dayList.map((r,i)=>`<tr><td class="${i>0&&dayList[i-1].group===r.group?'rep':''}">${esc(r.group)}</td><td>${esc(r.part)}</td><td>${nf(r.qty)}</td></tr>`).join('');
+  const xP=r=>[['proc',[...r.procs]]], xQ=r=>[['part',partKey(r.part)]];   // คลิกไลน์ = กรอง Process · คลิก Part = กรอง Part No
+  const dayRows=dayList.map((r,i)=>`<tr><td${xfTd(xP(r),i>0&&dayList[i-1].group===r.group?'rep':'')}>${esc(r.group)}</td><td${xfTd(xQ(r))}>${esc(r.part)}</td><td>${nf(r.qty)}</td></tr>`).join('');
   const monRows=mlist.map((r,i)=>{ const first=i===0||mlist[i-1].group!==r.group;
-    return `<tr class="${first&&i?'gs':''}"><td class="c1${first?'':' rep'}" title="${esc(r.group)}">${esc(r.group)}</td><td class="c2">${esc(r.part)}</td>${days.map(x=>{ const v=r.by[x]; return `<td class="${cls(x).trim()}${v?'':' zero'}">${v?nf(v):'·'}</td>`; }).join('')}<td class="tot">${nf(r.qty)}</td></tr>`; }).join('');
+    return `<tr class="${first&&i?'gs':''}"><td${xfTd(xP(r),'c1'+(first?'':' rep'))} title="${esc(r.group)}">${esc(r.group)}</td><td${xfTd(xQ(r),'c2')}>${esc(r.part)}</td>${days.map(x=>{ const v=r.by[x]; return `<td class="${cls(x).trim()}${v?'':' zero'}">${v?nf(v):'·'}</td>`; }).join('')}<td class="tot">${nf(r.qty)}</td></tr>`; }).join('');
   return wrap(`
     <div class="head"><div><h3>แผนที่ต้องผลิต</h3><div class="sub">อ่านจาก Input plan · ไม่ขึ้นกับช่วงวันที่ด้านบน (ยังใช้ตัวกรอง Process / Part)</div></div></div>
     <div class="upc-bar">
@@ -2221,9 +2266,9 @@ function planUpcoming(){
     <div class="upc-sep"></div>
     <div class="head"><div><h3>แผนทั้งเดือน · ${UP_MON[M-1]} ${Y}</h3><div class="sub">รวม ${nf(mtotal)} ชิ้น · ก่อนวันนี้ ${nf(before)} · วันนี้เป็นต้นไป ${nf(mtotal-before)}</div></div>
       <div class="upc-bar" style="margin:0"><button class="btn sm" data-upmon="-1" ${mi<=0?'disabled':''}>◀ เดือนก่อน</button><button class="btn sm" data-upmon="1" ${mi>=months.length-1?'disabled':''}>เดือนถัดไป ▶</button></div></div>
-    <div class="plmwrap"><table class="plm"><thead><tr><th class="c1">ไลน์ / Process</th><th class="c2">Part</th>${days.map((x,i)=>`<th class="${cls(x).trim()}">${i+1}<br><span class="wd">${UP_WD[upWd(x)]}</span></th>`).join('')}<th class="tot">รวม</th></tr></thead>
+    <div class="plmwrap"><table class="plm"><thead><tr><th class="c1">ไลน์ / Process</th><th class="c2">Part</th>${days.map((x,i)=>`<th${xfTd([['date',x]],cls(x).trim())}>${i+1}<br><span class="wd">${UP_WD[upWd(x)]}</span></th>`).join('')}<th class="tot">รวม</th></tr></thead>
       <tbody>${monRows}<tr class="sum"><td class="c1">รวมทุกไลน์</td><td class="c2"></td>${dsum.map((v,i)=>`<td class="${cls(days[i]).trim()}${v?'':' zero'}">${v?nf(v):'·'}</td>`).join('')}<td class="tot">${nf(mtotal)}</td></tr></tbody></table></div>
-    <p class="note">ตัวเลข = แผนที่ต้องผลิต (ชิ้น) · กรอบเหลือง = วันนี้ · แถบฟ้า = วันที่เลือกด้านบน · จาง = วันที่ผ่านมาแล้ว · แรเงา = เสาร์/อาทิตย์ · รวมทุกไลน์ รวม Screening ด้วย</p>`);
+    <p class="note">คลิกชื่อไลน์ / Part / วันที่ เพื่อกรองข้ามกราฟ · ตัวเลข = แผนที่ต้องผลิต (ชิ้น) · กรอบเหลือง = วันนี้ · แถบฟ้า = วันที่เลือกด้านบน · จาง = วันที่ผ่านมาแล้ว · แรเงา = เสาร์/อาทิตย์ · รวมทุกไลน์ รวม Screening ด้วย</p>`);
 }
 function upFocus(){
   const w=$('#upc .plmwrap'); if (!w) return;
@@ -2266,13 +2311,15 @@ function pagePlan(){
   const f=F(), d=D(); const noCmp=shiftFiltered();
   if (!d.plan){ $('#view').innerHTML=titleHTML('แผน vs ผลิตจริง')+`<div class="card empty"><h2>ยังไม่มีข้อมูลแผน</h2></div>`; return; }
   const all=planVsActual();
+  const allM=planVsActual({ignoreX:['proc','part']});   // เมทริกซ์ไม่ตัดแถว/คอลัมน์ด้วยตัวเลือกของตัวเอง → เลือกเพิ่มได้ (ช่องที่ไม่ได้เลือกจาง)
   const tp=all.reduce((s,x)=>s+x.plan,0), ta=all.reduce((s,x)=>s+x.actual,0);
 
   /* ---- เมทริกซ์ Part × Process ---- */
   const order=[]; (PLAN_COLS[S.product]||[]).forEach(a=>{ const n=a[a.length-1]; if(!order.includes(n)) order.push(n); });
   const cells=new Map();               // part -> Map(col -> {plan,actual})
   const seen=new Set(); const outside=new Map();   // outside = ไลน์/Part ที่ไม่อยู่ใน SOP
-  for (const x of all){
+  const colG=new Map();                // คอลัมน์ -> กลุ่ม (ไลน์) ที่รวมอยู่
+  for (const x of allM){
     if (PLAN_HIDE.test(x.group)) continue;
     if (!x.plan && !x.actual) continue;
     const part=String(x.part).replace(/^(\d+)[LS]$/,'$1');
@@ -2288,13 +2335,20 @@ function pagePlan(){
       if (!partAllowed(S.product,col,part)) continue;
     }
     if (!cells.has(part)) cells.set(part,new Map());
-    const m=cells.get(part); if(!m.has(col)) m.set(col,{plan:0,actual:0});
-    const c=m.get(col); c.plan+=x.plan; c.actual+=x.actual; seen.add(col);
+    const m=cells.get(part); if(!m.has(col)) m.set(col,{plan:0,actual:0,groups:new Set()});
+    const c=m.get(col); c.plan+=x.plan; c.actual+=x.actual; c.groups.add(x.group); seen.add(col);
+    if(!colG.has(col)) colG.set(col,new Set()); colG.get(col).add(x.group);
   }
   const cols=order.filter(c=>seen.has(c)).concat([...seen].filter(c=>!order.includes(c)));
   const net=c=>c?c.actual-c.plan:0;
   const parts=[...cells.keys()].sort((a,b)=>{ const s=p=>[...cells.get(p).values()].reduce((t,c)=>t+c.actual,0); return s(b)-s(a); });
-  const colSum=cols.map(c=>parts.reduce((s,p)=>s+net(cells.get(p).get(c)),0));
+  /* กลุ่ม (ไลน์) → รายชื่อ Process จริง ที่ใช้เป็นค่าของตัวกรอง Process */
+  const planMapP=CONFIG.planMap[S.product]||{};
+  const grpProcs=g=>{ const o=new Set(); let hit=false; for (const ps of Object.values(planMapP)) if (ps[0]===g){ hit=true; ps.forEach(q=>o.add(q)); } if(!hit) o.add(g); return o; };
+  const procsOf=gs=>{ const o=new Set(); gs.forEach(g=>grpProcs(g).forEach(q=>o.add(q))); return [...o]; };
+  const colProcs=new Map(cols.map(c=>[c,procsOf(colG.get(c)||[])]));
+  const selPart=p=>!S.xf.parts.size||S.xf.parts.has(p);
+  const colSum=cols.map(c=>parts.reduce((s,p)=>s+(selPart(p)?net(cells.get(p).get(c)):0),0));
   const cls=v=>v>0?'pos':v<0?'neg':'zero';
   const sg=v=>(v>0?'+':'')+nf(v);
 
@@ -2303,10 +2357,10 @@ function pagePlan(){
   const dd=dates.map(x=>(byD.has(x)?agg(byD.get(x)).total:0)-(pl.get(x)||0));
 
   const matrix = cols.length ? `<div class="scroll"><table class="pvm">
-    <thead><tr><th class="corner"></th>${cols.map(c=>`<th>${esc(c)}</th>`).join('')}</tr></thead>
-    <tbody>${parts.map(p=>`<tr><th scope="row">${esc(p)}</th>${cols.map(c=>{ const x=cells.get(p).get(c); if(!x) return '<td class="na"></td>'; const v=net(x); return `<td class="${cls(v)}" title="Plan ${nf(x.plan)} · Actual ${nf(x.actual)}">${sg(v)}</td>`; }).join('')}</tr>`).join('')}
+    <thead><tr><th class="corner"></th>${cols.map(c=>`<th${xfTd([['proc',colProcs.get(c)]])}>${esc(c)}</th>`).join('')}</tr></thead>
+    <tbody>${parts.map(p=>`<tr><th scope="row"${xfTd([['part',p]])}>${esc(p)}</th>${cols.map(c=>{ const x=cells.get(p).get(c); if(!x) return '<td class="na"></td>'; const v=net(x); return `<td${xfTd([['part',p],['proc',procsOf(x.groups)]],cls(v))} title="Plan ${nf(x.plan)} · Actual ${nf(x.actual)}">${sg(v)}</td>`; }).join('')}</tr>`).join('')}
     <tr class="sum"><th scope="row">Sum</th>${colSum.map(v=>`<td class="${cls(v)}">${sg(v)}</td>`).join('')}</tr></tbody></table></div>
-    <p class="note">ค่า = ผลิตจริง − แผน (ชิ้น) · เขียว = เกินแผน · แดง = ต่ำกว่าแผน · เหลือง = ตรงแผน · เทา = ไม่มีแผน/ไม่ผลิต · Screening ไม่แสดงในตาราง · เอาเมาส์ชี้ช่องเพื่อดู Plan / Actual</p>${outside.size?`<p class="note">นอก SOP (ไม่นับในตาราง): ${[...outside].slice(0,8).map(([k,o])=>esc(k)+' (แผน '+nf(o.plan)+' / จริง '+nf(o.actual)+')').join(' · ')}${outside.size>8?' …':''}</p>`:''}`
+    <p class="note">ค่า = ผลิตจริง − แผน (ชิ้น) · เขียว = เกินแผน · แดง = ต่ำกว่าแผน · เหลือง = ตรงแผน · เทา = ไม่มีแผน/ไม่ผลิต · Screening ไม่แสดงในตาราง · เอาเมาส์ชี้ช่องเพื่อดู Plan / Actual · คลิกช่อง / ชื่อ Part / หัวคอลัมน์ เพื่อกรองข้ามกราฟ</p>${outside.size?`<p class="note">นอก SOP (ไม่นับในตาราง): ${[...outside].slice(0,8).map(([k,o])=>esc(k)+' (แผน '+nf(o.plan)+' / จริง '+nf(o.actual)+')').join(' · ')}${outside.size>8?' …':''}</p>`:''}`
     : `<div class="empty"><h2>ไม่มีข้อมูลในช่วงที่เลือก</h2></div>`;
 
   $('#view').innerHTML=titleHTML('แผน vs ผลิตจริง')+(noCmp?`<div class="warn">ตัวกรองกะ หรือ กลางวัน/กลางคืน ทำให้ยอดผลิตจริงน้อยลง แต่ Plan ไม่แยกกะ ผลต่างจึงไม่ตรงความจริง ให้ตั้งเป็น “ทุกกะ” ก่อนอ่านหน้านี้</div>`:'')+
